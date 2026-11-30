@@ -342,7 +342,53 @@ function readSeedMeta(depsStore) {
   }
 }
 
-async function maybeCloneVerifySeed(worktree, depsStore, cargoTargetDir, lockFp) {
+// tauri-build 会把 OUT_DIR 的真实物理路径写入 .fingerprint / build / deps 清单；
+// 共享种子若携带旧分支的绝对路径，跨分支复用后会报 os error 3。这里只修剪对这些
+// 分支物理路径敏感的 tauri-* 与本应用 crate 条目，其余第三方依赖产物原样保留。
+async function prunePathSensitiveTauriSeedEntries(targetDir, ownPrefixes) {
+  const dirPrefixes = ['tauri', ...ownPrefixes].map(p => p.toLowerCase())
+  const depsPrefixes = ownPrefixes.map(p => p.toLowerCase())
+  const releaseDir = path.join(targetDir, 'release')
+
+  async function pruneMatchingDirs(parentDir) {
+    let entries
+    try {
+      entries = await fsp.readdir(parentDir, { withFileTypes: true })
+    } catch (err) {
+      if (err.code === 'ENOENT') return
+      throw err
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue
+      const name = entry.name.toLowerCase()
+      if (dirPrefixes.some(p => name.startsWith(`${p}-`))) {
+        await fsp.rm(path.join(parentDir, entry.name), { recursive: true, force: true })
+      }
+    }
+  }
+
+  await pruneMatchingDirs(path.join(releaseDir, '.fingerprint'))
+  await pruneMatchingDirs(path.join(releaseDir, 'build'))
+
+  const depsDir = path.join(releaseDir, 'deps')
+  let depsEntries
+  try {
+    depsEntries = await fsp.readdir(depsDir, { withFileTypes: true })
+  } catch (err) {
+    if (err.code === 'ENOENT') return
+    throw err
+  }
+  for (const entry of depsEntries) {
+    if (!entry.isFile()) continue
+    const name = entry.name.toLowerCase()
+    if (!name.endsWith('.d')) continue
+    if (depsPrefixes.some(p => name.startsWith(p))) {
+      await fsp.rm(path.join(depsDir, entry.name), { force: true })
+    }
+  }
+}
+
+async function maybeCloneVerifySeed(depsStore, cargoTargetDir, lockFp, ownPrefixes) {
   const seedDir = path.join(depsStore, 'seed-target-verify')
   const hasExistingTarget = fs.existsSync(path.join(cargoTargetDir, 'release', '.fingerprint'))
   if (hasExistingTarget) return { seeded: false, alreadyPopulated: true }
@@ -352,12 +398,12 @@ async function maybeCloneVerifySeed(worktree, depsStore, cargoTargetDir, lockFp)
     return { seeded: false, alreadyPopulated: false }
   }
   process.stderr.write('[cf-adapter] 命中仓内 Rust 基线底稿，硬链接克隆至当前分支构建区\n')
-  const ownPrefixes = detectOwnCratePrefixes(worktree)
   await cloneCargoTargetHardlink(seedDir, cargoTargetDir, ownPrefixes)
+  await prunePathSensitiveTauriSeedEntries(cargoTargetDir, ownPrefixes)
   return { seeded: true, alreadyPopulated: false }
 }
 
-async function maybeSnapshotVerifySeed(depsStore, cargoTargetDir, lockFp) {
+async function maybeSnapshotVerifySeed(depsStore, cargoTargetDir, lockFp, ownPrefixes) {
   const seedDir = path.join(depsStore, 'seed-target-verify')
   const metaPath = path.join(depsStore, 'seed-target-verify.meta.json')
   const meta = readSeedMeta(depsStore)
@@ -368,6 +414,7 @@ async function maybeSnapshotVerifySeed(depsStore, cargoTargetDir, lockFp) {
   try {
     process.stderr.write('[cf-adapter] 写入仓内 Rust 基线底稿供后续新分支秒级复用\n')
     await runRobocopy(cargoTargetDir, tmpDir, ['/MIR'])
+    await prunePathSensitiveTauriSeedEntries(tmpDir, ownPrefixes)
     const oldDir = path.join(depsStore, `seed-target-verify.old.${process.pid}.${Date.now()}`)
     if (fs.existsSync(seedDir)) {
       await fsp.rename(seedDir, oldDir).catch(() => fsp.rm(seedDir, { recursive: true, force: true }))
@@ -584,6 +631,7 @@ async function cmdBuild() {
   await fsp.mkdir(buildDir, { recursive: true })
 
   const lockFp = computeRustSeedFingerprint(worktree)
+  const ownCratePrefixes = detectOwnCratePrefixes(worktree)
   const hasBackendRs = fs.existsSync(path.join(worktree, 'backend-rs', 'Cargo.toml'))
   const lineSnap = snapshotLineEndingFiles(worktree)
 
@@ -591,7 +639,7 @@ async function cmdBuild() {
     await withCanonicalCargoDrives(worktree, buildDir, async mount => {
       const fastVerify = mount.canonical
       if (fastVerify) {
-        await maybeCloneVerifySeed(worktree, depsStore, cargoTargetDir, lockFp)
+        await maybeCloneVerifySeed(depsStore, cargoTargetDir, lockFp, ownCratePrefixes)
       }
 
       const realEnv = toolchainEnv(depsStore, cargoTargetDir, { fastVerify })
@@ -640,7 +688,7 @@ async function cmdBuild() {
             cwd: mount.appDir,
             env: cargoEnv,
           }).catch(() => {})
-          await maybeSnapshotVerifySeed(depsStore, cargoTargetDir, lockFp)
+          await maybeSnapshotVerifySeed(depsStore, cargoTargetDir, lockFp, ownCratePrefixes)
         }
       }
     })
