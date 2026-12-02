@@ -3,16 +3,14 @@ import path from 'node:path'
 import process from 'node:process'
 import { execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { resolveBuildLocations } from './lib/build-locations.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const appDir = path.resolve(__dirname, '..')
 const backendDir = path.join(appDir, 'backend-rs')
-const tauriDir = path.join(appDir, 'src-tauri')
-const binariesDir = path.join(tauriDir, 'binaries')
-const targetDir = process.env.CARGO_TARGET_DIR
-  ? path.resolve(process.env.CARGO_TARGET_DIR)
-  : path.join(tauriDir, 'target')
-const devExeDir = path.join(targetDir, 'debug')
+const binariesDir = path.join(appDir, 'src-tauri', 'binaries')
+const buildLocations = resolveBuildLocations()
+const devExeDir = path.join(buildLocations.rustTargetDir, 'debug')
 const sidecarBase = 'clipboard-history-backend'
 
 const args = new Set(process.argv.slice(2))
@@ -70,8 +68,8 @@ async function main() {
   await fs.mkdir(binariesDir, { recursive: true })
   await run('cargo', cargoArgs, { cwd: appDir })
 
-  const backendTargetDir = process.env.CARGO_TARGET_DIR
-    ? path.resolve(process.env.CARGO_TARGET_DIR)
+  const backendTargetDir = buildLocations.rustTargetDirIsExplicit
+    ? buildLocations.rustTargetDir
     : path.join(backendDir, 'target')
   const source = path.join(backendTargetDir, profile, builtBinaryName())
   const output = path.join(binariesDir, sidecarName(tuple))
