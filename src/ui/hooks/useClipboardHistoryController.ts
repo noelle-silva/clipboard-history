@@ -692,7 +692,7 @@ export function useClipboardHistoryController(): ClipboardHistoryController {
   const clipboardImageUrl = React.useCallback((item: ClipboardHistoryItem): string => {
     if (isDataUrl(item.content)) return item.content
     const reference = pickImagePath(item)
-    return reference ? gatewayRef.current?.images.outputImageUrl(reference, item.time) || '' : ''
+    return reference ? gatewayRef.current?.images.outputImageUrl(reference, reference) || '' : ''
   }, [])
 
   const copyHistoryItem = React.useCallback(async (item: ClipboardHistoryItem) => {
