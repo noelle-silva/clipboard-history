@@ -1,0 +1,23 @@
+# 轻量前端档：真实 backend-rs + Vite 前端由 eucli-inst 在隔离租约内托管。
+# 外层验证器通过 --var backend_bin=<可执行文件绝对路径> 注入编译好的 backend-rs。
+version = 1
+app = "clipboard-history"
+
+[resources]
+ports = ["web"]
+
+[env]
+CLIPBOARD_HISTORY_BACKEND_BIN = "{{var.backend_bin}}"
+CLIPBOARD_HISTORY_DEV_WEB_PORT = "{{port.web}}"
+CLIPBOARD_HISTORY_DEV_DATA_DIR = "{{dir.data}}"
+CLIPBOARD_HISTORY_DEV_TEMP_DIR = "{{dir.temp}}"
+CLIPBOARD_HISTORY_DISABLE_OS_MONITOR = "1"
+
+[[process]]
+name = "web"
+cmd = ["node", "scripts/dev-web-harness.mjs"]
+ready = { http = "http://127.0.0.1:{{port.web}}/__clipboard_history_dev_endpoint", timeout_ms = 60000 }
+
+[protect]
+paths = ["data"]
+git_clean = true
