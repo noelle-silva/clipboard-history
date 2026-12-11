@@ -256,7 +256,7 @@ impl ClipboardHistoryService {
         let asset = if let Some(ClipboardFilesClassification::SingleImage(image_path)) =
             file_classification
         {
-            let Ok(bytes) = std::fs::read(&image_path) else {
+            let Ok(bytes) = std::fs::read(image_path) else {
                 return true;
             };
             let Ok(encoded) = normalize_image_bytes_to_png(&bytes) else {

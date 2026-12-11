@@ -15,6 +15,7 @@ import type { CollectionImageContent, CollectionItemNode, CollectionNode } from 
 import { EmptyState } from '../components/EmptyState'
 import { LazyImagePreview } from '../components/LazyImagePreview'
 import { imageFileFromClipboardData } from '../clipboardImageDraft'
+import { formatError } from '../clipboardUiUtils'
 import {
   resolveSortMovePosition,
   SortableDragStatus,
@@ -88,7 +89,7 @@ export function FoldersView(props: FoldersViewProps) {
       if (!hasText && !hasImage) return
       event.preventDefault()
       void controller.createItemFromPaste(event.clipboardData).catch(error => {
-        void controller.host.toast(String((error as any)?.message || error || '收藏失败'))
+        void controller.host.toast(formatError(error, '收藏失败'))
       })
     }
     window.addEventListener('paste', onPaste)
@@ -120,7 +121,7 @@ export function FoldersView(props: FoldersViewProps) {
     void controller.moveNode(activeId, state.currentFolderId, toIndex)
       .catch(error => {
         setOptimisticChildIds(null)
-        void controller.host.toast(String((error as any)?.message || error || '移动失败'))
+        void controller.host.toast(formatError(error, '移动失败'))
       })
   }, [childIds, controller, state.currentFolderId])
 
@@ -133,7 +134,7 @@ export function FoldersView(props: FoldersViewProps) {
       })
       .catch(error => {
         setOptimisticChildIds(null)
-        void controller.host.toast(String((error as any)?.message || error || '移动失败'))
+        void controller.host.toast(formatError(error, '移动失败'))
       })
   }, [canDropIntoFolder, childIds, controller])
 

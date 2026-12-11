@@ -380,7 +380,7 @@ fn image_file_name_from_token(value: &str) -> Option<String> {
 
 fn managed_clipboard_image_file_name(path: &str) -> Option<String> {
     let normalized = path.replace('\\', "/");
-    let name = normalized.split('/').last()?.to_ascii_lowercase();
+    let name = normalized.split('/').next_back()?.to_ascii_lowercase();
     if !name.starts_with(MANAGED_IMAGE_PREFIX) || !name.ends_with(MANAGED_IMAGE_SUFFIX) {
         return None;
     }

@@ -1,4 +1,4 @@
-import type { CollectionFolderNode, CollectionImageContent, CollectionItemContent, CollectionItemNode, CollectionNode, CollectionsDoc } from './types'
+import type { CollectionImageContent, CollectionItemContent, CollectionItemNode, CollectionNode, CollectionsDoc } from './types'
 
 export function makeId(): string {
   return `${Date.now()}-${Math.random().toString(16).slice(2)}`
@@ -37,15 +37,15 @@ function normalizeCollectionsDoc(doc: CollectionsDoc, nowMs = Date.now()): Colle
       continue
     }
     if (node.type === 'item') {
-      const content = normalizeItemContent((node as any).content)
+      const content = normalizeItemContent(node.content)
       if (!content) continue
       nodes[id] = {
         id: String(node.id || id),
         type: 'item',
-        title: String((node as any).title || ''),
+        title: String(node.title || ''),
         content,
-        createdAt: normalizeTime((node as any).createdAt, nowMs),
-        updatedAt: normalizeTime((node as any).updatedAt, nowMs),
+        createdAt: normalizeTime(node.createdAt, nowMs),
+        updatedAt: normalizeTime(node.updatedAt, nowMs),
       }
     }
   }
