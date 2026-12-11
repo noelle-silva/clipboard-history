@@ -37,7 +37,7 @@ export function ClipboardHistoryApp() {
       />
       <Box sx={{ height: '100vh', display: 'flex', flexDirection: 'column', bgcolor: 'background.default', color: 'text.primary' }}>
         <Topbar controller={controller} />
-        <ScrollArea ariaLabel="剪贴板历史内容" sx={{ flex: 1 }} viewportSx={{ p: 1.25 }}>
+        <ScrollArea ariaLabel="剪贴板历史内容" viewportDataArea="content" sx={{ flex: 1 }} viewportSx={{ p: 1.25, overflowAnchor: 'none' }}>
           {controller.state.view === 'clipboard' ? (
             <ClipboardView controller={controller} />
           ) : (

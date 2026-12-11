@@ -15,6 +15,7 @@ import { LazyImagePreview } from '../components/LazyImagePreview'
 import { formatTime, historyKey, shouldShowFoldButton } from '../clipboardUiUtils'
 import type { ClipboardHistoryController } from '../hooks/useClipboardHistoryController'
 import { clipboardItemDomId, useClipboardKeyboardSelection } from '../hooks/useClipboardKeyboardSelection'
+import { useClipboardScrollAnchor } from '../hooks/useClipboardScrollAnchor'
 
 const LIST_PRELOAD_ROOT_MARGIN = '1400px 0px'
 
@@ -39,7 +40,9 @@ export function ClipboardView(props: ClipboardViewProps) {
 
   const total = filtered.length
   const limit = Math.min(total, Math.max(1, Number(state.clipboardLimit) || CLIPBOARD_PAGE_SIZE))
-  const visible = filtered.slice(0, limit)
+  const visible = React.useMemo(() => filtered.slice(0, limit), [filtered, limit])
+  const itemKeys = React.useMemo(() => filtered.map(historyKey), [filtered])
+  const visibleKeys = React.useMemo(() => visible.map(historyKey), [visible])
   const emptyMessage = bootStatus !== 'ready'
     ? bootStatus === 'error'
       ? bootError || '剪贴板历史启动失败'
@@ -47,6 +50,15 @@ export function ClipboardView(props: ClipboardViewProps) {
     : state.clipboardSearchQuery.trim()
       ? '没有匹配的内容'
       : '剪贴板历史为空'
+  const { listContainerRef, captureAnchorNow } = useClipboardScrollAnchor({
+    itemKeys,
+    visibleKeys,
+    total,
+    maxHistory: state.settings.maxHistory,
+    searchQuery: state.clipboardSearchQuery,
+    bootStatus,
+    setClipboardLimit: controller.setClipboardLimit,
+  })
   const keyboardSelectionBlocked = state.showSettings || state.showRecentMenu || state.ctxMenu.open || state.movePicker.open || state.editDialog.open
   const { selectedKey, selectKey } = useClipboardKeyboardSelection({
     items: filtered,
@@ -57,6 +69,7 @@ export function ClipboardView(props: ClipboardViewProps) {
     blocked: keyboardSelectionBlocked,
     setClipboardLimit: controller.setClipboardLimit,
     copyHistoryItem: controller.copyHistoryItem,
+    onKeyboardScroll: captureAnchorNow,
   })
 
   React.useEffect(() => {
@@ -91,17 +104,14 @@ export function ClipboardView(props: ClipboardViewProps) {
         <EmptyState message={emptyMessage} />
       ) : (
         <Paper
+          ref={listContainerRef}
           role="list"
           aria-label="剪贴板历史，按上下键或 Ctrl 加上下键选择，按回车或空格复制当前项"
-          tabIndex={0}
           sx={{
             borderRadius: 1.5,
             overflow: 'hidden',
             boxShadow: '0 10px 28px rgba(15, 23, 42, 0.06)',
             outline: 0,
-            '&:focus-visible': {
-              boxShadow: theme => `0 10px 28px rgba(15, 23, 42, 0.06), 0 0 0 2px ${alpha(theme.palette.primary.main, 0.18)}`,
-            },
           }}
         >
           <Stack component="div" role="presentation" spacing={0.25}>
@@ -145,18 +155,17 @@ function ClipboardCard(props: { itemKey: string; item: ClipboardHistoryItem; con
   return (
     <Box
       id={clipboardItemDomId(itemKey)}
+      data-clipboard-key={itemKey}
       role="listitem"
       aria-current={selected ? 'true' : undefined}
-      tabIndex={-1}
       onClick={copyItem}
       onMouseEnter={onSelect}
-      onFocus={onSelect}
       sx={{
         p: 1.25,
         cursor: 'pointer',
         position: 'relative',
         transition: 'background-color 120ms ease, box-shadow 120ms ease',
-        ...(isImage || isFiles ? null : { contentVisibility: 'auto', containIntrinsicSize: '80px' }),
+        ...(isImage || isFiles ? null : { contentVisibility: 'auto', containIntrinsicSize: 'auto 80px' }),
         bgcolor: selected ? theme => alpha(theme.palette.primary.main, 0.04) : 'transparent',
         boxShadow: selected ? theme => `inset 2px 0 0 ${alpha(theme.palette.primary.main, 0.2)}` : 'none',
         '&:hover': {

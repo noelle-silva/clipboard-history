@@ -5,6 +5,7 @@ import type { SxProps, Theme } from '@mui/material/styles'
 type ScrollAreaProps = {
   children: React.ReactNode
   ariaLabel?: string
+  viewportDataArea?: string
   sx?: SxProps<Theme>
   viewportSx?: SxProps<Theme>
 }
@@ -14,7 +15,7 @@ const THUMB_WIDTH = 7
 const THUMB_INSET = 4
 
 export function ScrollArea(props: ScrollAreaProps) {
-  const { children, ariaLabel, sx, viewportSx } = props
+  const { children, ariaLabel, viewportDataArea, sx, viewportSx } = props
   const viewportRef = React.useRef<HTMLDivElement | null>(null)
   const contentRef = React.useRef<HTMLDivElement | null>(null)
   const dragRef = React.useRef<{ startY: number; startScrollTop: number } | null>(null)
@@ -86,6 +87,7 @@ export function ScrollArea(props: ScrollAreaProps) {
     <Box sx={[{ position: 'relative', minHeight: 0, overflow: 'hidden' }, ...(Array.isArray(sx) ? sx : sx ? [sx] : [])]}>
       <Box
         ref={viewportRef}
+        data-area={viewportDataArea}
         role={ariaLabel ? 'region' : undefined}
         aria-label={ariaLabel}
         onScroll={measure}

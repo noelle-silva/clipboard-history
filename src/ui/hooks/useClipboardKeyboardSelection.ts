@@ -39,9 +39,11 @@ export function useClipboardKeyboardSelection(params: {
   blocked: boolean
   setClipboardLimit(limit: number): void
   copyHistoryItem(item: ClipboardHistoryItem): Promise<void>
+  onKeyboardScroll?: () => void
 }) {
-  const { items, limit, total, maxHistory, bootStatus, blocked, setClipboardLimit, copyHistoryItem } = params
+  const { items, limit, total, maxHistory, bootStatus, blocked, setClipboardLimit, copyHistoryItem, onKeyboardScroll } = params
   const [selectedKey, setSelectedKey] = React.useState('')
+  const pendingKeyboardScrollKeyRef = React.useRef<string | null>(null)
   const itemKeys = React.useMemo(() => items.map(historyKey), [items])
   const selectedIndex = selectedKey ? itemKeys.indexOf(selectedKey) : -1
 
@@ -52,6 +54,7 @@ export function useClipboardKeyboardSelection(params: {
 
   React.useEffect(() => {
     if (!itemKeys.length) {
+      pendingKeyboardScrollKeyRef.current = null
       if (selectedKey) setSelectedKey('')
       return
     }
@@ -60,27 +63,40 @@ export function useClipboardKeyboardSelection(params: {
       ensureLimitForIndex(currentIndex)
       return
     }
+    pendingKeyboardScrollKeyRef.current = null
     setSelectedKey(itemKeys[0])
   }, [ensureLimitForIndex, itemKeys, selectedKey])
 
   React.useEffect(() => {
-    if (!selectedKey) return
-    document.getElementById(clipboardItemDomId(selectedKey))?.scrollIntoView({ block: 'nearest' })
-  }, [selectedKey, limit])
+    if (!selectedKey || pendingKeyboardScrollKeyRef.current !== selectedKey) return
+    const element = document.getElementById(clipboardItemDomId(selectedKey))
+    if (!element) return
+    pendingKeyboardScrollKeyRef.current = null
+    element.scrollIntoView({ block: 'nearest' })
+    onKeyboardScroll?.()
+  }, [limit, onKeyboardScroll, selectedKey])
+
+  const selectKey = React.useCallback((key: string) => {
+    pendingKeyboardScrollKeyRef.current = null
+    setSelectedKey(key)
+  }, [])
 
   const selectByOffset = React.useCallback((offset: number) => {
     if (!itemKeys.length) return
     const fallbackIndex = offset > 0 ? -1 : itemKeys.length
     const currentIndex = selectedIndex >= 0 ? selectedIndex : fallbackIndex
     const nextIndex = Math.min(itemKeys.length - 1, Math.max(0, currentIndex + offset))
+    const nextKey = itemKeys[nextIndex]
+    pendingKeyboardScrollKeyRef.current = nextKey
     ensureLimitForIndex(nextIndex)
-    setSelectedKey(itemKeys[nextIndex])
+    setSelectedKey(nextKey)
   }, [ensureLimitForIndex, itemKeys, selectedIndex])
 
   const copySelected = React.useCallback(() => {
     if (!items.length) return
     const item = items[selectedIndex >= 0 ? selectedIndex : 0]
     if (!item) return
+    pendingKeyboardScrollKeyRef.current = null
     setSelectedKey(historyKey(item))
     void copyHistoryItem(item)
   }, [copyHistoryItem, items, selectedIndex])
@@ -100,5 +116,5 @@ export function useClipboardKeyboardSelection(params: {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [blocked, bootStatus, copySelected, selectByOffset])
 
-  return { selectedKey, selectKey: setSelectedKey }
+  return { selectedKey, selectKey }
 }

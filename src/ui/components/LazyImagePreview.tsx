@@ -66,7 +66,7 @@ export function LazyImagePreview(props: LazyImagePreviewProps) {
   const message = status === 'empty' ? emptyMessage : status === 'error' ? errorMessage : loadingMessage
 
   React.useEffect(() => {
-    setImageState(createImagePreviewState(src))
+    setImageState(prev => (prev.source === src ? prev : createImagePreviewState(src)))
   }, [src])
 
   React.useEffect(() => {
