@@ -7,13 +7,11 @@
 ## 命令
 
 ```powershell
-# 指定构建通道的装配包
+# 指定构建通道的装配包（尊重调用方指定目录，不做陈旧判定与自动构建）
 node .dev-tools/general-verification-tools/verify-desktop-silent/run.mjs --app-dir dist-app/v5-windows-dev/package
 
-# 候选装配包缺失时自动构建 dev 通道
-node .dev-tools/general-verification-tools/verify-desktop-silent/run.mjs --build-if-missing
-
-# 默认：优先 release（dist-app/v5-windows/package），其次 dev（dist-app/v5-windows-dev/package）
+# 默认：在 release / dev 候选中选用不陈旧于源码的最新装配包；
+# 全部缺失或均已陈旧时自动运行 pnpm run build:app:dev 后再验收
 node .dev-tools/general-verification-tools/verify-desktop-silent/run.mjs
 ```
 
@@ -21,9 +19,21 @@ node .dev-tools/general-verification-tools/verify-desktop-silent/run.mjs
 
 | 参数 | 作用 | 缺省 |
 | --- | --- | --- |
-| `--app-dir <dir>` | 装配包目录，可传 `package` 本体或其上一级 stage 目录 | 依次查找 release / dev 候选 |
-| `--build-if-missing` | 候选装配包缺失时运行 `pnpm run build:app:dev` | 不构建，直接报错并给出提示 |
+| `--app-dir <dir>` | 装配包目录，可传 `package` 本体或其上一级 stage 目录；显式指定时直接验收 | 自动选择最新且不陈旧于源码的 release / dev 候选 |
+| `--build-if-missing` | 兼容选项：未显式指定 `--app-dir` 时，缺失或陈旧都会自动构建 | 自动判定并构建 |
 | `-h` / `--help` | 显示帮助 | — |
+
+## 装配包选择与陈旧判定
+
+未显式指定 `--app-dir` 时：
+
+- 同时检查 release（`dist-app/v5-windows/package`）与 dev（`dist-app/v5-windows-dev/package`）两个通道；
+- 以应用本体与 backend sidecar 两个关键二进制中较旧的修改时间为准；
+- 与 `src/`、`src-tauri/src/`、`backend-rs/src/`、`backend-rs/Cargo.toml`、`src-tauri/Cargo.toml` 的最新修改时间比较；
+- 优先选用不陈旧于源码且关键二进制最新的一份；
+- 全部缺失或均已陈旧时自动执行 `pnpm run build:app:dev`，构建完成后再按同一规则选取。
+
+这样可以避免误用早于源码修改的旧 release 装配包（旧 sidecar 可能缺少 `CLIPBOARD_HISTORY_DISABLE_OS_MONITOR=1` 支持，从而读取宿主机剪贴板并导致空态断言失败）。
 
 ## 验证链路
 

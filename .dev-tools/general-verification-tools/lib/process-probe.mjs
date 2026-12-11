@@ -176,6 +176,27 @@ export function isProcessAlive(pid) {
 }
 
 /**
+ * 结束一棵本进程树创建的子进程树：Windows 用 taskkill /T，POSIX 用进程组信号。
+ * 仅用于回收验证工具自己拉起的临时进程，不触碰其他进程。
+ */
+export function terminateProcessTree(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return
+  if (process.platform === 'win32') {
+    spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
+    return
+  }
+  try {
+    process.kill(-pid, 'SIGTERM')
+  } catch {
+    try {
+      process.kill(pid, 'SIGTERM')
+    } catch {
+      // 进程已退出。
+    }
+  }
+}
+
+/**
  * 判断端口当前是否仍有监听（连得上即为未关闭）。
  */
 export function isPortOpen(port, timeoutMs = 1200) {
