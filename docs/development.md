@@ -31,5 +31,5 @@ node .dev-tools/general-verification-tools/verify-static-lint/run.mjs --rust-tes
 
 `eucli-run.json` 提供对应的 `atom-*` 原子与 `verify-static` / `verify-unit` 薄封装，具体动作清单以该文件为准。
 
-<!-- edm-dep: package.json @ 6837a00cd03f -->
+<!-- edm-dep: package.json @ f32497b022d8 -->
 <!-- edm-dep: fw-app.json @ d6096cba72a1 -->
