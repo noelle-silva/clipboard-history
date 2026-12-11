@@ -6,18 +6,18 @@ export const DEFAULT_PROPERTY_NUM_RUNS = 200
 
 type AssertOptions = Parameters<typeof fc.assert>[1]
 
-function readPositiveInt(raw: string | undefined, fallback: number): number {
+function readInteger(raw: string | undefined, fallback: number, min: number): number {
   if (!raw) return fallback
   const value = Number(raw)
-  return Number.isInteger(value) && value > 0 ? value : fallback
+  return Number.isInteger(value) && value >= min ? value : fallback
 }
 
 export function propertySeed(env: NodeJS.ProcessEnv = process.env): number {
-  return readPositiveInt(env.PROPERTY_SEED, DEFAULT_PROPERTY_SEED)
+  return readInteger(env.PROPERTY_SEED, DEFAULT_PROPERTY_SEED, 0)
 }
 
 export function propertyNumRuns(env: NodeJS.ProcessEnv = process.env): number {
-  return readPositiveInt(env.PROPERTY_NUM_RUNS, DEFAULT_PROPERTY_NUM_RUNS)
+  return readInteger(env.PROPERTY_NUM_RUNS, DEFAULT_PROPERTY_NUM_RUNS, 1)
 }
 
 export function propertyOptions(overrides: AssertOptions = {}): AssertOptions {
