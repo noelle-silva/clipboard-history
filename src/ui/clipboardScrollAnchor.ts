@@ -17,6 +17,15 @@ export type SurvivingAnchorMatch = {
   nextIndex: number
 }
 
+export type WindowResumeGuardState = {
+  hiddenOrBlurred: boolean
+  resumeGuardUntil: number
+}
+
+export function isWindowResumeGuarded(state: WindowResumeGuardState, now: number): boolean {
+  return state.hiddenOrBlurred || now <= state.resumeGuardUntil
+}
+
 export function captureScrollAnchorState(
   scrollTop: number,
   candidates: readonly ScrollAnchorItem[],

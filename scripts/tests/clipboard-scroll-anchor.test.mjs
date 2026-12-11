@@ -4,6 +4,7 @@ import {
   captureScrollAnchorState,
   clampScrollTop,
   computeAnchorScrollDelta,
+  isWindowResumeGuarded,
   MAX_SCROLL_ANCHORS,
   pickSurvivingAnchor,
 } from '../../src/ui/clipboardScrollAnchor.ts'
@@ -118,4 +119,23 @@ test('偏移量微抖动忽略，真实位移（如图片加载撑开高度）�
   assert.equal(computeAnchorScrollDelta(-50, 10), -60)
   assert.equal(clampScrollTop(1200, 1000, 400), 600)
   assert.equal(clampScrollTop(-20, 1000, 400), 0)
+})
+
+test('窗口隐藏或失焦期间恢复守卫持续生效，与时间无关', () => {
+  const state = { hiddenOrBlurred: true, resumeGuardUntil: 0 }
+  assert.equal(isWindowResumeGuarded(state, 0), true)
+  assert.equal(isWindowResumeGuarded(state, 10_000), true)
+})
+
+test('窗口恢复显示后保护期内维持守卫，超过 resumeGuardUntil 自动解除', () => {
+  const state = { hiddenOrBlurred: false, resumeGuardUntil: 1_000 }
+  assert.equal(isWindowResumeGuarded(state, 999), true)
+  assert.equal(isWindowResumeGuarded(state, 1_000), true)
+  assert.equal(isWindowResumeGuarded(state, 1_001), false)
+})
+
+test('用户主动滚动解锁后窗口守卫立即解除', () => {
+  const released = { hiddenOrBlurred: false, resumeGuardUntil: 0 }
+  assert.equal(isWindowResumeGuarded(released, Number.EPSILON), false)
+  assert.equal(isWindowResumeGuarded(released, 12_345), false)
 })

@@ -4,17 +4,23 @@ import {
   captureScrollAnchorState,
   clampScrollTop,
   computeAnchorScrollDelta,
+  isWindowResumeGuarded,
   MAX_SCROLL_ANCHORS,
   pickSurvivingAnchor,
   TOP_SCROLL_THRESHOLD,
   type ClipboardScrollAnchorState,
   type ScrollAnchorItem,
+  type WindowResumeGuardState,
 } from '../clipboardScrollAnchor'
 import { clipboardItemDomId } from './useClipboardKeyboardSelection'
 
 const PROGRAMMATIC_SCROLL_GUARD_MS = 140
 const WINDOW_RESUME_GUARD_MS = 220
 const TRAILING_ANCHOR_LOOKAHEAD = 2
+
+function releasedWindowGuard(): WindowResumeGuardState {
+  return { hiddenOrBlurred: false, resumeGuardUntil: 0 }
+}
 
 function getContentScrollViewport(): HTMLElement | null {
   const root = document.querySelector('[data-area="content"]')
@@ -77,8 +83,7 @@ export function useClipboardScrollAnchor(params: {
   const listContainerRef = React.useRef<HTMLDivElement | null>(null)
   const anchorStateRef = React.useRef<ClipboardScrollAnchorState>({ mode: 'top', scrollTop: 0 })
   const programmaticScrollRef = React.useRef<{ target: number; until: number } | null>(null)
-  const windowInactiveRef = React.useRef(false)
-  const resumeTimerRef = React.useRef<number | null>(null)
+  const windowGuardRef = React.useRef<WindowResumeGuardState>(releasedWindowGuard())
   const prevSearchQueryRef = React.useRef(searchQuery)
 
   const latestRef = React.useRef({
@@ -167,12 +172,8 @@ export function useClipboardScrollAnchor(params: {
   }, [applyScrollTop, captureAnchor])
 
   const captureAnchorNow = React.useCallback(() => {
-    windowInactiveRef.current = false
+    windowGuardRef.current = releasedWindowGuard()
     programmaticScrollRef.current = null
-    if (resumeTimerRef.current !== null) {
-      window.clearTimeout(resumeTimerRef.current)
-      resumeTimerRef.current = null
-    }
     captureAnchor()
   }, [captureAnchor])
 
@@ -193,20 +194,14 @@ export function useClipboardScrollAnchor(params: {
     }
   }, [applyScrollTop, bootStatus, restoreAnchor, searchQuery, visibleKeys.length, visibleSignature])
 
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     const viewport = getContentScrollViewport()
     if (!viewport) return
 
-    const clearResumeTimer = () => {
-      if (resumeTimerRef.current !== null) {
-        window.clearTimeout(resumeTimerRef.current)
-        resumeTimerRef.current = null
-      }
-    }
+    let disposed = false
 
     const unlockUserScroll = () => {
-      windowInactiveRef.current = false
-      clearResumeTimer()
+      windowGuardRef.current = releasedWindowGuard()
     }
 
     const onScroll = () => {
@@ -224,16 +219,12 @@ export function useClipboardScrollAnchor(params: {
         }
       }
 
-      if (windowInactiveRef.current) {
+      if (isWindowResumeGuarded(windowGuardRef.current, performance.now())) {
         restoreAnchor({ enforceTop: true })
         return
       }
 
       captureAnchor()
-    }
-
-    const onUserScrollIntent = () => {
-      unlockUserScroll()
     }
 
     const onUserKeyDown = (event: KeyboardEvent) => {
@@ -250,32 +241,23 @@ export function useClipboardScrollAnchor(params: {
     }
 
     const onWindowHideOrBlur = () => {
-      if (!windowInactiveRef.current) captureAnchor()
+      if (!windowGuardRef.current.hiddenOrBlurred) captureAnchor()
       blurFocusedElementInside(listContainerRef.current)
-      windowInactiveRef.current = true
-      clearResumeTimer()
+      windowGuardRef.current = { hiddenOrBlurred: true, resumeGuardUntil: 0 }
     }
 
-    let raf1 = 0
-    let raf2 = 0
     const onWindowShowOrFocus = () => {
       if (document.visibilityState === 'hidden') return
       blurFocusedElementInside(listContainerRef.current)
-      windowInactiveRef.current = true
-      clearResumeTimer()
+      windowGuardRef.current = {
+        hiddenOrBlurred: false,
+        resumeGuardUntil: performance.now() + WINDOW_RESUME_GUARD_MS,
+      }
       restoreAnchor({ enforceTop: true })
-      window.cancelAnimationFrame(raf1)
-      window.cancelAnimationFrame(raf2)
-      raf1 = window.requestAnimationFrame(() => {
+      queueMicrotask(() => {
+        if (disposed || document.visibilityState === 'hidden') return
         restoreAnchor({ enforceTop: true })
-        raf2 = window.requestAnimationFrame(() => {
-          restoreAnchor({ enforceTop: true })
-        })
       })
-      resumeTimerRef.current = window.setTimeout(() => {
-        resumeTimerRef.current = null
-        windowInactiveRef.current = false
-      }, WINDOW_RESUME_GUARD_MS)
     }
 
     const onVisibilityChange = () => {
@@ -284,22 +266,20 @@ export function useClipboardScrollAnchor(params: {
     }
 
     viewport.addEventListener('scroll', onScroll, { passive: true })
-    window.addEventListener('wheel', onUserScrollIntent, { passive: true })
-    window.addEventListener('pointerdown', onUserScrollIntent, { passive: true })
-    window.addEventListener('touchstart', onUserScrollIntent, { passive: true })
+    window.addEventListener('wheel', unlockUserScroll, { passive: true })
+    window.addEventListener('pointerdown', unlockUserScroll, { passive: true })
+    window.addEventListener('touchstart', unlockUserScroll, { passive: true })
     window.addEventListener('keydown', onUserKeyDown)
     window.addEventListener('blur', onWindowHideOrBlur)
     window.addEventListener('focus', onWindowShowOrFocus)
     document.addEventListener('visibilitychange', onVisibilityChange)
 
     return () => {
-      clearResumeTimer()
-      window.cancelAnimationFrame(raf1)
-      window.cancelAnimationFrame(raf2)
+      disposed = true
       viewport.removeEventListener('scroll', onScroll)
-      window.removeEventListener('wheel', onUserScrollIntent)
-      window.removeEventListener('pointerdown', onUserScrollIntent)
-      window.removeEventListener('touchstart', onUserScrollIntent)
+      window.removeEventListener('wheel', unlockUserScroll)
+      window.removeEventListener('pointerdown', unlockUserScroll)
+      window.removeEventListener('touchstart', unlockUserScroll)
       window.removeEventListener('keydown', onUserKeyDown)
       window.removeEventListener('blur', onWindowHideOrBlur)
       window.removeEventListener('focus', onWindowShowOrFocus)
@@ -308,12 +288,18 @@ export function useClipboardScrollAnchor(params: {
   }, [captureAnchor, restoreAnchor])
 
   const hasRenderedList = bootStatus === 'ready' && visibleKeys.length > 0
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
+    if (!hasRenderedList) return
     const listElement = listContainerRef.current
-    if (!hasRenderedList || !listElement) return
+    if (!listElement) return
+    const viewport = getContentScrollViewport()
 
-    let loadRaf = 0
+    let disposed = false
     const restoreOnLayoutChange = () => {
+      if (isWindowResumeGuarded(windowGuardRef.current, performance.now())) {
+        restoreAnchor({ enforceTop: true })
+        return
+      }
       if (anchorStateRef.current.mode === 'anchored') {
         restoreAnchor({ refreshAfterRestore: false })
       }
@@ -322,8 +308,10 @@ export function useClipboardScrollAnchor(params: {
     const onMediaLoad = (event: Event) => {
       if (!(event.target instanceof HTMLImageElement)) return
       restoreOnLayoutChange()
-      window.cancelAnimationFrame(loadRaf)
-      loadRaf = window.requestAnimationFrame(restoreOnLayoutChange)
+      queueMicrotask(() => {
+        if (disposed || document.visibilityState === 'hidden') return
+        restoreOnLayoutChange()
+      })
     }
 
     listElement.addEventListener('load', onMediaLoad, true)
@@ -331,10 +319,13 @@ export function useClipboardScrollAnchor(params: {
     const observer = typeof ResizeObserver !== 'undefined'
       ? new ResizeObserver(restoreOnLayoutChange)
       : null
-    observer?.observe(listElement)
+    if (observer) {
+      observer.observe(listElement)
+      if (viewport) observer.observe(viewport)
+    }
 
     return () => {
-      window.cancelAnimationFrame(loadRaf)
+      disposed = true
       listElement.removeEventListener('load', onMediaLoad, true)
       observer?.disconnect()
     }
