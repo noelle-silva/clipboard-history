@@ -58,5 +58,5 @@ node .dev-tools/general-verification-tools/verify-desktop-silent/run.mjs --build
 
 `eucli-run.json` 提供对应的 `atom-*` 原子与 `verify-static` / `verify-unit` / `verify-ui-fast` / `verify-fast` 薄封装，具体动作清单以该文件为准。
 
-<!-- edm-dep: package.json @ f32497b022d8 -->
+<!-- edm-dep: package.json @ 69c95aa15b92 -->
 <!-- edm-dep: fw-app.json @ d6096cba72a1 -->
