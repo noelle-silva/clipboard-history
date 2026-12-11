@@ -27,6 +27,9 @@ pub fn start_server(
     Ok(format!("ws://127.0.0.1:{}", addr.port()))
 }
 
+// tungstenite 的 accept_hdr 回调签名固定返回 Result<Response, ErrorResponse>，
+// 拒绝握手的错误类型无法装箱改写；保留针对性 allow 以维持依赖契约。
+#[allow(clippy::result_large_err)]
 fn handle_client(stream: TcpStream, service: Arc<Mutex<ClipboardHistoryService>>, token: String) {
     let _ = stream.set_read_timeout(Some(Duration::from_millis(100)));
     let expected_token = token.clone();

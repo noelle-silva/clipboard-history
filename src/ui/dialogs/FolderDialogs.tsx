@@ -11,6 +11,7 @@ import type { ClipboardImageDraft, CollectionFolderNode } from '../../shared/typ
 import type { ClipboardHistoryController } from '../hooks/useClipboardHistoryController'
 import { ScrollArea } from '../components/ScrollArea'
 import { imageDraftFromFile, imageFileFromClipboardData } from '../clipboardImageDraft'
+import { formatError } from '../clipboardUiUtils'
 
 type FolderDialogsProps = {
   controller: ClipboardHistoryController
@@ -92,7 +93,7 @@ function CreateItemDialog(props: FolderDialogsProps) {
     if (!file) return
     if (!String(event.clipboardData.getData('text/plain') || '').trim()) event.preventDefault()
     void imageDraftFromFile(file).then(controller.setDraftImage).catch(error => {
-      void controller.host.toast(String((error as any)?.message || error || '读取粘贴图片失败'))
+      void controller.host.toast(formatError(error, '读取粘贴图片失败'))
     })
   }, [controller])
 
@@ -258,7 +259,7 @@ function EditNodeDialog(props: FolderDialogsProps) {
     void imageDraftFromFile(file).then(itemImage => {
       controller.setEditDialogDraft({ itemImage })
     }).catch(error => {
-      void controller.host.toast(String((error as any)?.message || error || '读取粘贴图片失败'))
+      void controller.host.toast(formatError(error, '读取粘贴图片失败'))
     })
   }, [controller, isFolder])
 

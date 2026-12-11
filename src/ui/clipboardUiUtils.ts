@@ -41,5 +41,8 @@ export function isDeleteArmed(deleteArmedId: string, deleteArmedAt: number, id: 
 }
 
 export function formatError(error: unknown, fallback: string): string {
-  return String((error as any)?.message || error || fallback)
+  const message = error && typeof error === 'object' && 'message' in error
+    ? (error as { message?: unknown }).message
+    : undefined
+  return String(message || error || fallback)
 }

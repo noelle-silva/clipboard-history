@@ -17,7 +17,7 @@ use crate::service::ClipboardHistoryService;
 use crate::store::Store;
 use std::env;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
 fn main() {
@@ -76,16 +76,24 @@ fn required_env_path(name: &str) -> Result<PathBuf, String> {
 }
 
 fn start_monitor(service: Arc<Mutex<ClipboardHistoryService>>) {
-    std::thread::spawn(move || loop {
-        let sleep_ms = {
-            if let Ok(mut svc) = service.lock() {
-                let settings = svc.settings();
-                svc.poll_clipboard_once();
-                settings.poll_interval.max(200)
-            } else {
-                1000
+    std::thread::spawn(move || {
+        // 发送端由监控线程持有：当前仅用 recv_timeout 承担等待；
+        // 后续接入停机流程时把发送端交给主线程即可取消等待。
+        let (_shutdown_tx, shutdown_rx) = mpsc::channel::<()>();
+        loop {
+            let wait_ms = {
+                if let Ok(mut svc) = service.lock() {
+                    let settings = svc.settings();
+                    svc.poll_clipboard_once();
+                    settings.poll_interval.max(200)
+                } else {
+                    1000
+                }
+            };
+            match shutdown_rx.recv_timeout(Duration::from_millis(wait_ms)) {
+                Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
             }
-        };
-        std::thread::sleep(Duration::from_millis(sleep_ms));
+        }
     });
 }

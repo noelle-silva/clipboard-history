@@ -1,0 +1,5 @@
+cognitive-complexity-threshold = 30
+
+[[disallowed-methods]]
+path = "std::thread::sleep"
+reason = "Tauri 侧禁止裸线程休眠：异步等待改用 tokio::time::sleep 或事件通知，避免阻塞运行时工作线程且便于取消。"

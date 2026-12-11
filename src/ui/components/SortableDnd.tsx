@@ -39,6 +39,24 @@ export type SortableDropConfig = {
   onDrop: (activeId: string, targetId: string) => void
 }
 
+const sortableDragHandleAttribute = 'data-sortable-drag-handle'
+
+export type SortableHandleProps = {
+  role?: string
+  tabIndex?: number
+  'aria-disabled'?: boolean
+  'aria-pressed'?: boolean
+  'aria-roledescription'?: string
+  'aria-describedby'?: string
+  onPointerDown?: React.PointerEventHandler<HTMLElement>
+  onKeyDown?: React.KeyboardEventHandler<HTMLElement>
+  [sortableDragHandleAttribute]?: boolean
+}
+
+export type SortableDropActivatorProps = {
+  onPointerDown?: React.PointerEventHandler<HTMLElement>
+}
+
 type SortableRootContextValue = {
   dragState: SortableDragState | null
   drop: SortableDropConfig | null
@@ -48,8 +66,8 @@ type SortableRootContextValue = {
 export type SortableItemRenderArgs = {
   setNodeRef: (node: HTMLElement | null) => void
   setHandleRef: (node: HTMLElement | null) => void
-  handleProps: Record<string, any>
-  dropActivatorProps: Record<string, any>
+  handleProps: SortableHandleProps
+  dropActivatorProps: SortableDropActivatorProps
   dragMode: SortableDragMode | null
   activeId: string
   overId: string
@@ -114,7 +132,6 @@ const SortableRootContext = React.createContext<SortableRootContextValue>({
   shouldSuppressClick: () => false,
 })
 
-const sortableDragHandleAttribute = 'data-sortable-drag-handle'
 const sortableDroppableRole = 'sortable-item'
 const standaloneDropTargetRole = 'standalone-drop-target'
 const postDragClickSuppressionMs = 260
@@ -136,7 +153,7 @@ function eventStartedFromHandle(event: Event | undefined | null): boolean {
   return target instanceof Element && !!target.closest(`[${sortableDragHandleAttribute}="true"]`)
 }
 
-function createDropActivatorProps(listeners: Record<string, any> | undefined | null): Record<string, any> {
+function createDropActivatorProps(listeners: Record<string, unknown> | undefined | null): SortableDropActivatorProps {
   const onPointerDown = listeners?.onPointerDown
   if (typeof onPointerDown !== 'function') return {}
   return {

@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { createClipboardHistoryGateway } from '../../gateway'
 import { createHostGateway } from '../../gateway/hostGateway'
+import type { DirectBackgroundEndpoint } from '../directClient'
 import type { ClipboardHistoryGateway, HostGateway } from '../../gateway/types'
 import { CLIPBOARD_HISTORY_COMMANDS, normalizeClipboardHistoryCommand } from '../../shared/appCommands'
 import { CLIPBOARD_PAGE_SIZE } from '../../shared/constants'
@@ -17,7 +18,6 @@ import {
   searchItems as domainSearchItems,
 } from '../../shared/collectionsDomain'
 import {
-  historyUniqKey as domainHistoryUniqKey,
   isDeleted as domainIsDeleted,
   normalizeDeletedMap as domainNormalizeDeletedMap,
   normalizeHistoryItems as domainNormalizeHistoryItems,
@@ -264,7 +264,7 @@ export function useClipboardHistoryController(): ClipboardHistoryController {
   const connectGateway = React.useCallback(async () => {
     closeGateway()
     const gateway = await createClipboardHistoryGateway(async () => {
-      const endpoint = await invoke('backend_endpoint').catch(() => null)
+      const endpoint = await invoke<DirectBackgroundEndpoint>('backend_endpoint').catch(() => null)
       if (!endpoint) throw new Error('剪贴板历史后台未就绪')
       return endpoint
     })

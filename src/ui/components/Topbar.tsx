@@ -9,6 +9,7 @@ import { Box, Button, ClickAwayListener, IconButton, InputAdornment, Paper, Text
 import SearchRoundedIcon from '@mui/icons-material/SearchRounded'
 import { StandaloneWindowControls } from './StandaloneWindowControls'
 import type { ClipboardHistoryController } from '../hooks/useClipboardHistoryController'
+import { formatError } from '../clipboardUiUtils'
 
 type TopbarProps = {
   controller: ClipboardHistoryController
@@ -20,7 +21,7 @@ export function Topbar(props: TopbarProps) {
   const isClipboard = state.view === 'clipboard'
 
   const run = React.useCallback((fn: () => Promise<void> | void) => {
-    Promise.resolve(fn()).catch(error => controller.host.toast(String((error as any)?.message || error || '操作失败')))
+    Promise.resolve(fn()).catch(error => controller.host.toast(formatError(error, '操作失败')))
   }, [controller.host])
 
   const handlePointerDown = React.useCallback((event: React.PointerEvent<HTMLElement>) => {

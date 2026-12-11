@@ -216,7 +216,7 @@ pub fn merge_history_items(
         }
     }
     let mut values = map.into_values().collect::<Vec<_>>();
-    values.sort_by(|a, b| b.time.cmp(&a.time));
+    values.sort_by_key(|item| std::cmp::Reverse(item.time));
     values.truncate(limit);
     values
 }
@@ -238,7 +238,7 @@ pub fn normalize_deleted_map(raw: Option<Value>) -> DeletedHistoryMap {
         return out;
     }
     let mut entries = out.into_iter().collect::<Vec<_>>();
-    entries.sort_by(|a, b| b.1.cmp(&a.1));
+    entries.sort_by_key(|entry| std::cmp::Reverse(entry.1));
     entries.truncate(800);
     entries.into_iter().collect()
 }

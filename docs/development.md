@@ -20,11 +20,16 @@ pnpm run apps:version:check  # 校验版本号一致性
 ## 自动化验证
 
 ```powershell
-cargo test --manifest-path backend-rs/Cargo.toml
-cargo test --manifest-path src-tauri/Cargo.toml
-pnpm exec tsc --noEmit
-pnpm test
+pnpm run test:build          # 构建与打包脚本单测
+pnpm run test:unit           # 前端 Vitest 契约单测
+pnpm run lint                # 统一静态检查（tsc + eslint + 双 Rust crate clippy）
+node .dev-tools/general-verification-tools/verify-secret-scan/run.mjs       # 静态密钥扫描
+node .dev-tools/general-verification-tools/verify-static-lint/run.mjs --rust-test  # 双 Rust crate 单测
 ```
+
+验证原子的职责、参数与产物落点见 [.dev-tools/general-verification-tools/README.md](../.dev-tools/general-verification-tools/README.md)。
+
+`eucli-run.json` 提供对应的 `atom-*` 原子与 `verify-static` / `verify-unit` 薄封装，具体动作清单以该文件为准。
 
 <!-- edm-dep: package.json @ 6837a00cd03f -->
 <!-- edm-dep: fw-app.json @ d6096cba72a1 -->

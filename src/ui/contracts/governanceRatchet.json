@@ -1,0 +1,23 @@
+{
+  "baselineCalls": {
+    "useEffect": 14,
+    "timer": 7
+  },
+  "useEffectOnlyFiles": [
+    "src/ui/App.tsx",
+    "src/ui/components/LazyImagePreview.tsx",
+    "src/ui/components/ScrollArea.tsx",
+    "src/ui/components/SettingsPanel.tsx",
+    "src/ui/hooks/useClipboardKeyboardSelection.ts",
+    "src/ui/views/ClipboardView.tsx",
+    "src/ui/views/FoldersView.tsx"
+  ],
+  "timerOnlyFiles": [
+    "src/ui/directClient.ts",
+    "src/ui/toast.ts"
+  ],
+  "useEffectAndTimerFiles": [
+    "src/ui/components/SortableDnd.tsx",
+    "src/ui/hooks/useClipboardHistoryController.ts"
+  ]
+}
