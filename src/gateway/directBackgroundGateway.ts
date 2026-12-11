@@ -1,8 +1,13 @@
 import { ClipboardHistoryRpc } from '../shared/rpcMethods'
-import { createDirectBackgroundClient, type DirectBackgroundClient } from '../ui/directClient'
+import type { ClipboardHistorySnapshot } from '../shared/types'
+import {
+  createDirectBackgroundClient,
+  type DirectBackgroundClient,
+  type DirectBackgroundEndpoint,
+} from '../ui/directClient'
 import type { ClipboardHistoryGateway } from './types'
 
-export async function createDirectBackgroundGateway(loadEndpoint: () => Promise<any>): Promise<Omit<ClipboardHistoryGateway, 'host'>> {
+export async function createDirectBackgroundGateway(loadEndpoint: () => Promise<DirectBackgroundEndpoint>): Promise<Omit<ClipboardHistoryGateway, 'host'>> {
   const client = await createDirectBackgroundClient(loadEndpoint)
   try {
     validateImageEndpoint(client.endpoint())
@@ -47,13 +52,15 @@ function createGatewayFromClient(client: DirectBackgroundClient): Omit<Clipboard
       importData: sourceDir => client.invoke(ClipboardHistoryRpc.legacy.importData, { sourceDir }),
     },
     onSnapshot: listener => client.onEvent(event => {
-      if (event.type === 'event' && event.event === 'snapshot') listener(event.snapshot as any)
+      if (event.type === 'event' && event.event === 'snapshot' && event.snapshot && typeof event.snapshot === 'object') {
+        listener(event.snapshot as ClipboardHistorySnapshot)
+      }
     }),
     close: () => client.close(),
   }
 }
 
-function validateImageEndpoint(endpoint: any) {
+function validateImageEndpoint(endpoint: DirectBackgroundEndpoint | null) {
   if (!endpoint || typeof endpoint !== 'object') throw new Error('剪贴板历史后台 endpoint 不完整')
   const imageBaseUrl = String(endpoint.imageBaseUrl || '')
   const token = String(endpoint.token || '')

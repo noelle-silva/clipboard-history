@@ -11,6 +11,21 @@
     },
     "test": "pnpm run test",
     "version-check": "node scripts/bump-app-version.mjs --check",
-    "version-dry": "node scripts/bump-app-version.mjs --dry-run"
+    "version-dry": "node scripts/bump-app-version.mjs --dry-run",
+    "atom-static-lint": "node .dev-tools/general-verification-tools/verify-static-lint/run.mjs",
+    "atom-secret-scan": "node .dev-tools/general-verification-tools/verify-secret-scan/run.mjs",
+    "atom-ui-light": "node .dev-tools/general-verification-tools/verify-ui-light/run.mjs",
+    "atom-ui-property": "node .dev-tools/general-verification-tools/verify-ui-property/run.mjs",
+    "atom-desktop-silent": "node .dev-tools/general-verification-tools/verify-desktop-silent/run.mjs",
+    "atom-version-check": "node scripts/bump-app-version.mjs --check",
+    "atom-test-build": "pnpm run test:build",
+    "atom-test-unit": "pnpm run test:unit",
+    "atom-test-property": "pnpm run test:property",
+    "atom-test-rust": "node .dev-tools/general-verification-tools/verify-static-lint/run.mjs --rust-test",
+    "atom-test-secret-scan": "node --test \".dev-tools/general-verification-tools/verify-secret-scan/**/*.test.mjs\"",
+    "verify-static": "node scripts/run-eucli-actions.mjs atom-static-lint atom-secret-scan atom-version-check",
+    "verify-unit": "node scripts/run-eucli-actions.mjs atom-test-build atom-test-unit atom-test-property atom-test-rust atom-test-secret-scan",
+    "verify-ui-fast": "node scripts/run-eucli-actions.mjs atom-ui-light atom-ui-property",
+    "verify-fast": "node scripts/run-eucli-actions.mjs verify-static atom-test-property atom-ui-light"
   }
 }

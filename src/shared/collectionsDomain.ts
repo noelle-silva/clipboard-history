@@ -1,55 +1,97 @@
-import type { CollectionFolderNode, CollectionImageContent, CollectionItemContent, CollectionItemNode, CollectionNode, CollectionsDoc } from './types'
+import type { CollectionImageContent, CollectionItemContent, CollectionItemNode, CollectionNode, CollectionsDoc } from './types'
 
 export function makeId(): string {
   return `${Date.now()}-${Math.random().toString(16).slice(2)}`
 }
 
-export function ensureCollections(saved: unknown, nowMs = Date.now()): CollectionsDoc {
+function emptyCollectionsDoc(nowMs: number): CollectionsDoc {
   const rootId = 'root'
-  const empty: CollectionsDoc = {
+  return {
     version: 2,
     rootId,
     nodes: {
       [rootId]: { id: rootId, type: 'folder', name: '收藏夹', children: [], createdAt: nowMs, updatedAt: nowMs },
     },
   }
-  const doc = saved && typeof saved === 'object' ? (saved as CollectionsDoc) : null
-  if (!doc || !doc.nodes || typeof doc.nodes !== 'object') return empty
-  if (!doc.rootId || !doc.nodes[doc.rootId]) return empty
-  const root = doc.nodes[doc.rootId]
-  if (!root || root.type !== 'folder' || !Array.isArray(root.children)) return empty
-  return normalizeCollectionsDoc({ ...empty, ...doc }, nowMs)
 }
 
+export function ensureCollections(saved: unknown, nowMs = Date.now()): CollectionsDoc {
+  const doc = saved && typeof saved === 'object' && !Array.isArray(saved) ? (saved as CollectionsDoc) : null
+  if (!doc || !doc.nodes || typeof doc.nodes !== 'object') return emptyCollectionsDoc(nowMs)
+  return normalizeCollectionsDoc(doc, nowMs)
+}
+
+/**
+ * 归一化收藏结构为「以 rootId 为根的单根树」：
+ * 节点 id 以映射键为准，子引用去重、丢弃悬空引用与非首父引用，不可达节点整体剔除。
+ * 该不变量是 buildPathIds / traverseItemsUnder 等遍历安全性的根基。
+ */
 function normalizeCollectionsDoc(doc: CollectionsDoc, nowMs = Date.now()): CollectionsDoc {
-  const nodes: Record<string, CollectionNode> = {}
-  for (const [id, node] of Object.entries(doc.nodes || {})) {
+  const source = new Map<string, CollectionNode>()
+  for (const [rawId, node] of Object.entries(doc.nodes || {})) {
     if (!node || typeof node !== 'object') continue
+    const id = String(rawId)
     if (node.type === 'folder') {
-      nodes[id] = {
-        id: String(node.id || id),
+      source.set(id, {
+        id,
         type: 'folder',
         name: String(node.name || '').trim() || '未命名收藏夹',
         children: Array.isArray(node.children) ? node.children.filter((childId): childId is string => typeof childId === 'string') : [],
         createdAt: normalizeTime(node.createdAt, nowMs),
         updatedAt: normalizeTime(node.updatedAt, nowMs),
-      }
+      })
       continue
     }
     if (node.type === 'item') {
-      const content = normalizeItemContent((node as any).content)
+      const content = normalizeItemContent(node.content)
       if (!content) continue
-      nodes[id] = {
-        id: String(node.id || id),
+      source.set(id, {
+        id,
         type: 'item',
-        title: String((node as any).title || ''),
+        title: String(node.title || ''),
         content,
-        createdAt: normalizeTime((node as any).createdAt, nowMs),
-        updatedAt: normalizeTime((node as any).updatedAt, nowMs),
-      }
+        createdAt: normalizeTime(node.createdAt, nowMs),
+        updatedAt: normalizeTime(node.updatedAt, nowMs),
+      })
     }
   }
-  return { version: 2, rootId: doc.rootId || 'root', nodes }
+
+  const rootId = String(doc.rootId || 'root')
+  const root = source.get(rootId)
+  if (!root || root.type !== 'folder') return emptyCollectionsDoc(nowMs)
+
+  const reachable = new Set<string>([rootId])
+  const parentOf = new Map<string, string>()
+  const queue: string[] = [rootId]
+  while (queue.length) {
+    const folderId = queue.shift() as string
+    const folder = source.get(folderId)
+    if (!folder || folder.type !== 'folder') continue
+    for (const childId of folder.children) {
+      if (!source.has(childId) || reachable.has(childId)) continue
+      reachable.add(childId)
+      parentOf.set(childId, folderId)
+      queue.push(childId)
+    }
+  }
+
+  const entries: Array<[string, CollectionNode]> = []
+  for (const id of reachable) {
+    const node = source.get(id)
+    if (!node) continue
+    if (node.type === 'folder') {
+      const seen = new Set<string>()
+      const children = node.children.filter((childId) => {
+        if (parentOf.get(childId) !== id || seen.has(childId)) return false
+        seen.add(childId)
+        return true
+      })
+      entries.push([id, { ...node, id, children }])
+    } else {
+      entries.push([id, { ...node, id }])
+    }
+  }
+  return { version: 2, rootId, nodes: Object.fromEntries(entries) }
 }
 
 function normalizeTime(raw: unknown, fallback: number): number {

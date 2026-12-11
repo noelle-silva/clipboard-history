@@ -9,6 +9,7 @@ import { Alert, Box, Button, Chip, Dialog, Stack, Switch, TextField, Typography 
 import type { ClipboardHistoryController } from '../hooks/useClipboardHistoryController'
 import { ThemePicker } from './ThemePicker'
 import type { ClipboardHistoryThemeId, OrphanImageCleanupReport, OrphanImageReport } from '../../shared/types'
+import { formatError } from '../clipboardUiUtils'
 import { ScrollArea } from './ScrollArea'
 
 type SettingsPanelProps = {
@@ -48,7 +49,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
   }, [buildDraftSettings, controller])
 
   const confirmClearHistory = React.useCallback(() => {
-    void controller.clearHistory().catch(error => controller.host.toast(String((error as any)?.message || error || '清空历史失败')))
+    void controller.clearHistory().catch(error => controller.host.toast(formatError(error, '清空历史失败')))
   }, [controller])
 
   const scanOrphans = React.useCallback(async () => {

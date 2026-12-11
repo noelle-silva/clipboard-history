@@ -1,0 +1,5 @@
+cognitive-complexity-threshold = 30
+
+[[disallowed-methods]]
+path = "std::thread::sleep"
+reason = "禁止裸线程休眠：后台轮询改用可取消等待原语（如 mpsc recv_timeout、条件变量）或事件驱动，避免不可中断的阻塞等待。"

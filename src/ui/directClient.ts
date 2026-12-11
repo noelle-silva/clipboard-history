@@ -1,7 +1,15 @@
+import { formatError } from './clipboardUiUtils'
+
+export type DirectBackgroundEndpoint = {
+  url: string
+  token: string
+  imageBaseUrl: string
+}
+
 export type DirectBackgroundClient = {
   invoke<T = unknown>(method: string, params?: unknown): Promise<T>
   onEvent(listener: (event: DirectBackgroundEvent) => void): () => void
-  endpoint(): any | null
+  endpoint(): DirectBackgroundEndpoint | null
   close(): void
 }
 
@@ -22,7 +30,7 @@ type PendingRequest = {
   timer: ReturnType<typeof setTimeout>
 }
 
-function validateEndpoint(endpoint: any) {
+function validateEndpoint(endpoint: DirectBackgroundEndpoint | null) {
   if (!endpoint || typeof endpoint !== 'object') throw new Error('剪贴板历史后台 endpoint 不完整')
   const url = String(endpoint.url || '')
   const token = String(endpoint.token || '')
@@ -45,7 +53,7 @@ function waitForOpen(ws: WebSocket) {
   })
 }
 
-function endpointUrlWithToken(endpoint: any) {
+function endpointUrlWithToken(endpoint: DirectBackgroundEndpoint) {
   const { url, token } = validateEndpoint(endpoint)
   return `${url}${url.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}`
 }
@@ -73,7 +81,7 @@ function installResumeTriggers(onResume: () => void) {
 }
 
 class ClipboardHistoryDirectBackgroundClient implements DirectBackgroundClient {
-  private activeEndpoint: any | null = null
+  private activeEndpoint: DirectBackgroundEndpoint | null = null
   private ws: WebSocket | null = null
   private connectPromise: Promise<void> | null = null
   private reconnectTimer: number | null = null
@@ -83,7 +91,7 @@ class ClipboardHistoryDirectBackgroundClient implements DirectBackgroundClient {
   private readonly listeners = new Set<(event: DirectBackgroundEvent) => void>()
   private readonly cleanupResumeTriggers: () => void
 
-  constructor(private readonly loadEndpoint: () => Promise<any>) {
+  constructor(private readonly loadEndpoint: () => Promise<DirectBackgroundEndpoint>) {
     this.cleanupResumeTriggers = installResumeTriggers(() => this.scheduleReconnect(true))
   }
 
@@ -170,11 +178,14 @@ class ClipboardHistoryDirectBackgroundClient implements DirectBackgroundClient {
   }
 
   private handleMessage(event: MessageEvent) {
-    let frame: any = null
-    try { frame = JSON.parse(String(event.data)) } catch { return }
+    let frame: Record<string, unknown> | null = null
+    try {
+      const parsed: unknown = JSON.parse(String(event.data))
+      if (parsed && typeof parsed === 'object') frame = parsed as Record<string, unknown>
+    } catch { return }
     if (!frame) return
     if (frame.type === 'event') {
-      for (const listener of this.listeners) listener(frame)
+      for (const listener of this.listeners) listener(frame as DirectBackgroundEvent)
       return
     }
     if (frame.type !== 'response') return
@@ -184,7 +195,7 @@ class ClipboardHistoryDirectBackgroundClient implements DirectBackgroundClient {
     this.pending.delete(id)
     clearTimeout(entry.timer)
     if (frame.ok) entry.resolve(frame.result)
-    else entry.reject(new Error(String(frame.error?.message || '剪贴板历史后台请求失败')))
+    else entry.reject(new Error(formatError(frame.error, '剪贴板历史后台请求失败')))
   }
 
   private markDisconnected(ws: WebSocket | null, error: Error) {
@@ -223,7 +234,7 @@ class ClipboardHistoryDirectBackgroundClient implements DirectBackgroundClient {
   }
 }
 
-export async function createDirectBackgroundClient(loadEndpoint: () => Promise<any>): Promise<DirectBackgroundClient> {
+export async function createDirectBackgroundClient(loadEndpoint: () => Promise<DirectBackgroundEndpoint>): Promise<DirectBackgroundClient> {
   const client = new ClipboardHistoryDirectBackgroundClient(loadEndpoint)
   try {
     await client.open()

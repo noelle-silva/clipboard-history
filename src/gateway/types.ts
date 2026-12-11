@@ -4,7 +4,6 @@ import type {
   ClipboardHistorySnapshot,
   ClipboardImageDraft,
   CollectionItemContentInput,
-  CollectionsDoc,
   LegacyDataImportResult,
   OrphanImageCleanupReport,
   OrphanImageReport,

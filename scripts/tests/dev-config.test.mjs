@@ -158,7 +158,8 @@ test('路径项写成空字符串直接报错', () => {
 
 test('示例配置能通过校验，且给出的是仓库外面同级目录的相对路径', () => {
   const example = JSON.parse(fs.readFileSync(path.join(appDir, 'dev', 'dev.example.json'), 'utf8'))
-  const repoName = path.basename(appDir)
+  // 示例目录名取应用身份（fw-app.json.id），而不是当前检出文件夹名，兼容 worktree。
+  const repoName = JSON.parse(fs.readFileSync(path.join(appDir, 'fw-app.json'), 'utf8')).id
   for (const key of ['rustTargetDir', 'packageOutDir', 'packageStageDir']) {
     assert.equal(example.outputs[key], `../build-output/${repoName}/${{ rustTargetDir: 'rust-target', packageOutDir: 'dist', packageStageDir: 'stage' }[key]}`)
   }

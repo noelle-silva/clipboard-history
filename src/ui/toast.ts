@@ -1,6 +1,6 @@
 export function createToast() {
   let el: HTMLDivElement | null = null
-  let timer = 0 as any
+  let timer: ReturnType<typeof setTimeout> | undefined
 
   function ensure() {
     if (typeof document === 'undefined') return null
