@@ -1,4 +1,5 @@
 mod clipboard;
+mod clipboard_guard;
 mod data_contract;
 mod domain;
 mod file_clipboard;
