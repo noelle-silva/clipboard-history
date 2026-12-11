@@ -10,6 +10,8 @@
 | --- | --- | --- |
 | [verify-static-lint](verify-static-lint/README.md) | 统一静态检查：`tsc --noEmit`、`eslint .`、`src-tauri` 与 `backend-rs` 双 Rust crate `cargo clippy -- -D warnings`；`--rust-test` 执行双 crate 单元测试 | `node verify-static-lint/run.mjs` |
 | [verify-secret-scan](verify-secret-scan/README.md) | 基于 gitleaks 的静态密钥扫描，覆盖工作区、暂存区与全历史 | `node verify-secret-scan/run.mjs` |
+| [verify-ui-light](verify-ui-light/README.md) | 轻量前端档：`eucli-inst` 托管真实 backend-rs + Vite，无头浏览器直连验证界面核心链路与后台 API，并核验租约释放、端口关闭与源码零污染 | `node verify-ui-light/run.mjs` |
+| [verify-desktop-silent](verify-desktop-silent/README.md) | 完整静默实机档：`eucli-inst` 托管桌面客户端隔离副本，原生 CDP 校验 WebView2、侧车、数据落点与无可见窗口 | `node verify-desktop-silent/run.mjs` |
 
 ## `eucli-run` 封装入口
 
@@ -28,3 +30,5 @@ eucli-run run clipboard-history verify-unit
 ```
 
 封装统一通过 `pwsh` 读取 `eucli-run.json` 并按动作名串行执行，失败立即透传子进程非零退出码；任意封装也可嵌套引用其他封装。
+
+`atom-ui-light` 与 `atom-desktop-silent` 分别对应 `launch/eucli-inst.toml` 与 `launch/eucli-inst-desktop.toml` 两份隔离清单，按需单独执行；两者都要求本机 `eucli-inst-server` 已由 FastWindow 或操作者启动。

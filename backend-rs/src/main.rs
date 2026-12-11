@@ -76,6 +76,9 @@ fn required_env_path(name: &str) -> Result<PathBuf, String> {
 }
 
 fn start_monitor(service: Arc<Mutex<ClipboardHistoryService>>) {
+    if os_monitor_disabled() {
+        return;
+    }
     std::thread::spawn(move || {
         // 发送端由监控线程持有：当前仅用 recv_timeout 承担等待；
         // 后续接入停机流程时把发送端交给主线程即可取消等待。
@@ -96,4 +99,29 @@ fn start_monitor(service: Arc<Mutex<ClipboardHistoryService>>) {
             }
         }
     });
+}
+
+/// 隔离沙箱开关：显式设置为 1 时跳过 OS 剪贴板轮询，避免测试触碰宿主机真实剪贴板。
+/// 未设置或取其他值时保持原有的轮询行为。
+fn os_monitor_disabled() -> bool {
+    monitor_disabled_value(env::var("CLIPBOARD_HISTORY_DISABLE_OS_MONITOR").ok().as_deref())
+}
+
+fn monitor_disabled_value(value: Option<&str>) -> bool {
+    value.map(str::trim) == Some("1")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::monitor_disabled_value;
+
+    #[test]
+    fn only_explicit_one_disables_os_monitor() {
+        assert!(monitor_disabled_value(Some("1")));
+        assert!(monitor_disabled_value(Some(" 1 ")));
+        assert!(!monitor_disabled_value(Some("0")));
+        assert!(!monitor_disabled_value(Some("true")));
+        assert!(!monitor_disabled_value(Some("")));
+        assert!(!monitor_disabled_value(None));
+    }
 }

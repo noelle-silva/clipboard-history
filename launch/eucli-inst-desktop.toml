@@ -1,0 +1,25 @@
+# 完整静默实机档：桌面客户端副本 + WebView2 CDP 由 eucli-inst 在隔离租约内托管。
+# 外层验证器通过 --var app_dir=<装配包目录绝对路径> 注入待验证的构建通道。
+version = 1
+app = "clipboard-history"
+
+[resources]
+ports = ["cdp"]
+
+[env]
+CLIPBOARD_HISTORY_DESKTOP_APP_DIR = "{{var.app_dir}}"
+CLIPBOARD_HISTORY_DESKTOP_INSTANCE = "{{instance}}"
+CLIPBOARD_HISTORY_DESKTOP_DATA_DIR = "{{dir.data}}"
+CLIPBOARD_HISTORY_DESKTOP_TEMP_DIR = "{{dir.temp}}"
+CLIPBOARD_HISTORY_DESKTOP_USER_DATA_DIR = "{{dir.user_data}}"
+CLIPBOARD_HISTORY_DESKTOP_CDP_PORT = "{{port.cdp}}"
+CLIPBOARD_HISTORY_DISABLE_OS_MONITOR = "1"
+
+[[process]]
+name = "desktop"
+cmd = ["node", "scripts/launch-desktop-silent.mjs"]
+ready = { http = "http://127.0.0.1:{{port.cdp}}/json/version", timeout_ms = 60000 }
+
+[protect]
+paths = ["data"]
+git_clean = true

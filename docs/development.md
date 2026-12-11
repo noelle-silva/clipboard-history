@@ -27,6 +27,20 @@ node .dev-tools/general-verification-tools/verify-secret-scan/run.mjs       # �
 node .dev-tools/general-verification-tools/verify-static-lint/run.mjs --rust-test  # 双 Rust crate 单测
 ```
 
+## 双模隔离沙箱验证
+
+轻量前端档与完整静默实机档都经本机 `eucli-inst` 申请租约、分配端口与隔离目录，并核验租约释放、端口关闭与源码仓零污染：
+
+```powershell
+# 轻量前端档：真实 backend-rs + Vite，无头浏览器验证界面与后台链路
+node .dev-tools/general-verification-tools/verify-ui-light/run.mjs
+
+# 完整静默实机档：隔离桌面副本，CDP 验证 WebView2、侧车、数据落点与无可见窗口
+node .dev-tools/general-verification-tools/verify-desktop-silent/run.mjs --build-if-missing
+```
+
+两份清单分别位于 `launch/eucli-inst.toml` 与 `launch/eucli-inst-desktop.toml`；验证全程不向宿主机系统剪贴板写入数据，并跳过 OS 剪贴板轮询。
+
 验证原子的职责、参数与产物落点见 [.dev-tools/general-verification-tools/README.md](../.dev-tools/general-verification-tools/README.md)。
 
 `eucli-run.json` 提供对应的 `atom-*` 原子与 `verify-static` / `verify-unit` 薄封装，具体动作清单以该文件为准。
