@@ -13,6 +13,9 @@ mod server;
 mod service;
 mod store;
 
+#[cfg(test)]
+mod test_support;
+
 use crate::service::ClipboardHistoryService;
 use crate::store::Store;
 use std::env;

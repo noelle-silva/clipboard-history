@@ -294,14 +294,14 @@ export async function waitForExpression(connection, expression, {
   throw new Error(`等待页面条件超时：${label}${suffix}`)
 }
 
-export async function navigate(connection, url, { timeoutMs = 30_000 } = {}) {
+export async function navigate(connection, url, { timeoutMs = 60_000 } = {}) {
   const loaded = new Promise((resolve) => {
     const unsubscribe = connection.on('Page.loadEventFired', () => {
       unsubscribe()
       resolve()
     })
   })
-  await connection.send('Page.navigate', { url })
+  await connection.send('Page.navigate', { url }, { timeoutMs })
   await Promise.race([
     loaded,
     delay(timeoutMs).then(() => {

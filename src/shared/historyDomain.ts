@@ -53,20 +53,19 @@ function normalizeFileEntries(raw: unknown): ClipboardFileEntry[] {
 
 export function normalizeDeletedMap(raw: unknown, nowMs = Date.now()): DeletedHistoryMap {
   const map = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}
-  const out: DeletedHistoryMap = {}
   const maxAgeMs = 30 * 24 * 60 * 60 * 1000
   const cutoff = nowMs - maxAgeMs
+  const items: Array<[string, number]> = []
   for (const k of Object.keys(map)) {
     const v = Number(map[k])
     if (!Number.isFinite(v) || v <= 0) continue
-    if (v < cutoff) continue
-    out[String(k)] = Math.floor(v)
+    const value = Math.floor(v)
+    if (value <= 0 || value < cutoff) continue
+    items.push([String(k), value])
   }
-  const items = Object.entries(out).sort((a, b) => Number(b[1]) - Number(a[1]))
-  if (items.length <= 800) return out
-  const pruned: DeletedHistoryMap = {}
-  for (const [k, v] of items.slice(0, 800)) pruned[k] = v
-  return pruned
+  items.sort((a, b) => b[1] - a[1])
+  // Object.fromEntries 以 CreateDataProperty 落键，`__proto__` 等键不会改写对象原型。
+  return Object.fromEntries(items.slice(0, 800))
 }
 
 export function isDeleted(item: ClipboardHistoryItem, deleted: DeletedHistoryMap, nowMs = Date.now()): boolean {
@@ -117,6 +116,7 @@ export function normalizeHistoryItem(raw: unknown, nowMs = Date.now()): Clipboar
 export function normalizeHistoryItems(raw: unknown, limit: number, nowMs = Date.now()): ClipboardHistoryItem[] {
   const list = Array.isArray(raw) ? raw : []
   const out: ClipboardHistoryItem[] = []
+  if (limit <= 0) return out
   const seen = new Set<string>()
   for (const item of list) {
     const normalized = normalizeHistoryItem(item, nowMs)

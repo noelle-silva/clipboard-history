@@ -4,7 +4,7 @@ export function isDataUrl(value: string): boolean {
 
 export function pickImagePath(item: { content?: string; path?: string } | null | undefined): string {
   const path = String(item && item.path ? item.path : '').trim()
-  if (path) return path
+  if (path && !isDataUrl(path)) return path
   const content = String(item && item.content ? item.content : '').trim()
   return isDataUrl(content) ? '' : content
 }

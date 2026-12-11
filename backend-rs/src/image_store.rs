@@ -402,3 +402,126 @@ fn sha256_hex(bytes: &[u8]) -> String {
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::data_contract::OUTPUT_IMAGES_DIR_NAME;
+    use crate::test_support::{prop_config, TempDir};
+    use proptest::prelude::*;
+    use std::path::PathBuf;
+
+    fn arb_requested() -> impl Strategy<Value = String> {
+        prop_oneof![
+            any::<String>(),
+            (".{0,12}", ".{0,12}").prop_map(|(head, tail)| format!("../{head}/{tail}")),
+            (".{0,12}", ".{0,12}").prop_map(|(head, tail)| format!("..\\{head}\\{tail}")),
+            ".{0,12}".prop_map(|tail| format!("/{tail}")),
+            ".{0,12}".prop_map(|tail| format!("\\\\server\\share\\{tail}")),
+            ".{0,12}".prop_map(|tail| format!("C:\\{tail}")),
+        ]
+    }
+
+    #[test]
+    fn managed_png_rejects_empty_payload_and_zero_dimensions() {
+        let dir = TempDir::new("image-invalid");
+        let output_root = dir.path().join(OUTPUT_IMAGES_DIR_NAME);
+        assert!(write_managed_png_image(&output_root, &[], 1, 1).is_err());
+        assert!(write_managed_png_image(&output_root, b"x", 0, 1).is_err());
+        assert!(write_managed_png_image(&output_root, b"x", 1, 0).is_err());
+    }
+
+    #[test]
+    fn read_output_image_returns_png_data_url_and_rejects_traversal() {
+        let dir = TempDir::new("image-read");
+        let output_root = dir.path().join(OUTPUT_IMAGES_DIR_NAME);
+        std::fs::create_dir_all(&output_root).expect("创建输出目录");
+        std::fs::write(output_root.join("clipboard-image-abcdef12.png"), b"hello").expect("写入图片");
+        let data_url = read_output_image(&output_root, "clipboard-image-abcdef12.png").expect("读取图片");
+        assert!(data_url.starts_with("data:image/png;base64,"));
+        assert!(resolve_output_image_path(&output_root, "../outside.png").is_err());
+        assert!(resolve_output_image_path(&output_root, "..\\outside.png").is_err());
+        assert!(resolve_output_image_path(&output_root, "bad\0name").is_err());
+        assert!(resolve_output_image_path(&output_root, "missing.png").is_err());
+    }
+
+    proptest! {
+        #![proptest_config(prop_config())]
+
+        #[test]
+        fn resolve_output_image_path_never_escapes(
+            requested in arb_requested(),
+        ) {
+            let dir = TempDir::new("image-resolve");
+            let data_root = dir.path().join("data");
+            let output_root = data_root.join(OUTPUT_IMAGES_DIR_NAME);
+            std::fs::create_dir_all(&output_root).expect("创建输出目录");
+            std::fs::write(output_root.join("clipboard-image-abcdef12.png"), b"x").expect("写入托管图片");
+            std::fs::write(dir.path().join("outside.png"), b"x").expect("写入外部图片");
+            if let Ok(resolved) = resolve_output_image_path(&output_root, &requested) {
+                let canonical_root = output_root.canonicalize().expect("输出目录可规范化");
+                let canonical = resolved.canonicalize().expect("解析结果应存在");
+                prop_assert!(
+                    canonical.starts_with(&canonical_root),
+                    "解析结果越界：{:?}", resolved
+                );
+            }
+        }
+
+        #[test]
+        fn null_bytes_are_always_rejected(
+            (prefix, suffix) in (any::<String>(), any::<String>()),
+        ) {
+            let dir = TempDir::new("image-null");
+            let output_root = dir.path().join(OUTPUT_IMAGES_DIR_NAME);
+            std::fs::create_dir_all(&output_root).expect("创建输出目录");
+            let requested = format!("{prefix}\0{suffix}");
+            prop_assert!(resolve_output_image_path(&output_root, &requested).is_err());
+            prop_assert!(read_output_image(&output_root, &requested).is_err());
+        }
+
+        #[test]
+        fn managed_png_write_is_deterministic_and_contained(
+            bytes in prop::collection::vec(any::<u8>(), 1..256),
+            width in 1u32..4096,
+            height in 1u32..4096,
+        ) {
+            let dir = TempDir::new("image-write");
+            let output_root = dir.path().join(OUTPUT_IMAGES_DIR_NAME);
+            let first = write_managed_png_image(&output_root, &bytes, width, height).expect("写入图片");
+            let second = write_managed_png_image(&output_root, &bytes, width, height).expect("再次写入图片");
+            prop_assert_eq!(first.path.clone(), second.path.clone());
+            prop_assert_eq!(first.reference.clone(), second.reference.clone());
+            let file_path = PathBuf::from(&first.path);
+            prop_assert!(file_path.starts_with(&output_root));
+            prop_assert_eq!(std::fs::read(&file_path).expect("读回图片"), bytes);
+            let file_name = file_path
+                .file_name()
+                .expect("文件名")
+                .to_string_lossy()
+                .to_string();
+            prop_assert!(file_name.starts_with("clipboard-image-"));
+            prop_assert!(file_name.ends_with(".png"));
+            prop_assert!(!file_name.contains('/') && !file_name.contains('\\'));
+            let reference_hash = first.reference.strip_prefix("img:").expect("引用前缀");
+            prop_assert_eq!(reference_hash.len(), 64);
+            prop_assert!(reference_hash.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        }
+
+        #[test]
+        fn managed_reference_tokens_roundtrip(hex in "[0-9a-f]{8}|[0-9a-f]{64}") {
+            let name = format!("clipboard-image-{hex}.png");
+            let token = format!("img:{hex}");
+            let token_file_name = managed_clipboard_image_file_name_from_reference(&token);
+            let token_reference = managed_image_reference_from_reference(&token);
+            prop_assert_eq!(token_file_name.as_deref(), Some(name.as_str()));
+            prop_assert_eq!(token_reference.as_deref(), Some(token.as_str()));
+            let nested = format!("C:\\data\\nested\\{name}");
+            let nested_file_name = managed_clipboard_image_file_name_from_reference(&nested);
+            prop_assert_eq!(nested_file_name.as_deref(), Some(name.as_str()));
+            let bad = format!("img:{hex}0");
+            let bad_file_name = managed_clipboard_image_file_name_from_reference(&bad);
+            prop_assert!(bad_file_name.is_none());
+        }
+    }
+}

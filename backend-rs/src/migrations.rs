@@ -208,3 +208,144 @@ fn atomic_write_json<T: Serialize + ?Sized>(path: &Path, value: &T) -> Result<()
     fs::write(&temp, text).map_err(|e| format!("写入临时文件失败: {e}"))?;
     fs::rename(&temp, path).map_err(|e| format!("替换数据文件失败: {e}"))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::data_contract::{DATA_VERSION, MIGRATIONS_FILE_NAME, STORAGE_SCHEMA_VERSION};
+    use crate::test_support::{arb_json_value, prop_config, TempDir};
+    use proptest::prelude::*;
+    use serde_json::{json, Value};
+
+    fn seed_meta(root: &Path, schema_version: u64, data_version: u64) {
+        let value = json!({
+            "schemaVersion": schema_version,
+            "dataVersion": data_version,
+            "updatedAt": 1
+        });
+        fs::write(
+            root.join(META_FILE_NAME),
+            serde_json::to_string(&value).expect("序列化 meta"),
+        )
+        .expect("写入 meta");
+    }
+
+    fn read_meta_value(root: &Path) -> Value {
+        let raw = fs::read_to_string(root.join(META_FILE_NAME)).expect("读取 meta");
+        serde_json::from_str(&raw).expect("解析 meta")
+    }
+
+    fn read_migration_records(root: &Path) -> Vec<Value> {
+        let raw = fs::read_to_string(root.join(MIGRATIONS_FILE_NAME)).expect("读取迁移日志");
+        serde_json::from_str(&raw).expect("解析迁移日志")
+    }
+
+    #[test]
+    fn first_run_migrates_and_later_runs_do_not_duplicate_records() {
+        let dir = TempDir::new("migrate-first");
+        ensure_ready(dir.path()).expect("首次迁移");
+        assert_eq!(read_migration_records(dir.path()).len(), 1);
+        assert_eq!(read_meta_value(dir.path())["dataVersion"], DATA_VERSION);
+
+        ensure_ready(dir.path()).expect("再次运行");
+        assert_eq!(read_migration_records(dir.path()).len(), 1);
+    }
+
+    #[test]
+    fn rejects_data_newer_than_program() {
+        let dir = TempDir::new("migrate-newer");
+        seed_meta(dir.path(), STORAGE_SCHEMA_VERSION + 1, 1);
+        let error = ensure_ready(dir.path()).expect_err("容器版本过高必须失败");
+        assert!(error.contains("容器版本过高"), "{error}");
+
+        seed_meta(dir.path(), STORAGE_SCHEMA_VERSION, DATA_VERSION + 1);
+        let error = ensure_ready(dir.path()).expect_err("业务数据版本过高必须失败");
+        assert!(error.contains("业务数据版本过高"), "{error}");
+    }
+
+    #[test]
+    fn corrupt_meta_falls_back_to_legacy_defaults() {
+        let dir = TempDir::new("migrate-bad-meta");
+        fs::write(dir.path().join(META_FILE_NAME), b"{not-json").expect("写入损坏 meta");
+        ensure_ready(dir.path()).expect("损坏 meta 应按旧版默认值继续");
+        assert_eq!(read_meta_value(dir.path())["dataVersion"], DATA_VERSION);
+    }
+
+    #[test]
+    fn corrupt_migration_log_fails_fast() {
+        let dir = TempDir::new("migrate-bad-log");
+        seed_meta(dir.path(), STORAGE_SCHEMA_VERSION, 1);
+        fs::write(dir.path().join(MIGRATIONS_FILE_NAME), b"not-json").expect("写入损坏迁移日志");
+        let error = ensure_ready(dir.path()).expect_err("损坏迁移日志必须失败");
+        assert!(error.contains("解析迁移日志失败"), "{error}");
+    }
+
+    #[test]
+    fn migrates_legacy_string_item_content() {
+        let dir = TempDir::new("migrate-legacy-content");
+        let raw = json!({
+            "version": 1,
+            "rootId": "root",
+            "nodes": {
+                "root": {"type": "folder", "name": "收藏夹", "children": ["item"], "createdAt": 1, "updatedAt": 1},
+                "item": {"type": "item", "title": "T", "content": "  legacy  ", "createdAt": 1, "updatedAt": 1}
+            }
+        });
+        fs::write(
+            dir.path().join("collections.json"),
+            serde_json::to_string(&raw).expect("序列化收藏"),
+        )
+        .expect("写入收藏");
+        seed_meta(dir.path(), STORAGE_SCHEMA_VERSION, 1);
+        ensure_ready(dir.path()).expect("迁移旧正文");
+
+        let value: Value = serde_json::from_str(
+            &fs::read_to_string(dir.path().join("collections.json")).expect("读取收藏"),
+        )
+        .expect("解析收藏");
+        assert_eq!(value["version"], 2);
+        assert_eq!(value["nodes"]["item"]["content"]["type"], "text");
+        assert_eq!(value["nodes"]["item"]["content"]["text"], "legacy");
+    }
+
+    #[test]
+    fn empty_collections_file_is_tolerated() {
+        let dir = TempDir::new("migrate-empty-collections");
+        fs::write(dir.path().join("collections.json"), b"").expect("写入空收藏");
+        seed_meta(dir.path(), STORAGE_SCHEMA_VERSION, 1);
+        ensure_ready(dir.path()).expect("空收藏文件应被容忍");
+        assert_eq!(read_meta_value(dir.path())["dataVersion"], DATA_VERSION);
+    }
+
+    proptest! {
+        #![proptest_config(prop_config())]
+
+        #[test]
+        fn arbitrary_valid_collections_json_is_accepted(value in arb_json_value()) {
+            let dir = TempDir::new("migrate-json");
+            fs::write(
+                dir.path().join("collections.json"),
+                serde_json::to_string(&value).expect("序列化任意收藏"),
+            )
+            .expect("写入任意收藏");
+            seed_meta(dir.path(), STORAGE_SCHEMA_VERSION, 1);
+            let result = ensure_ready(dir.path());
+            prop_assert!(result.is_ok(), "任意合法 JSON 不应导致迁移失败：{:?}", result.err());
+            let written = fs::read_to_string(dir.path().join("collections.json")).expect("读取迁移结果");
+            let parsed: Value = serde_json::from_str(&written).expect("迁移结果仍须是合法 JSON");
+            prop_assert!(parsed.is_object() || parsed.is_array() || parsed.is_string() || parsed.is_boolean() || parsed.is_number() || parsed.is_null());
+            prop_assert_eq!(&read_meta_value(dir.path())["dataVersion"], &Value::from(DATA_VERSION));
+        }
+
+        #[test]
+        fn arbitrary_migration_log_bytes_never_panic(bytes in prop::collection::vec(any::<u8>(), 0..64)) {
+            let dir = TempDir::new("migrate-bytes");
+            seed_meta(dir.path(), STORAGE_SCHEMA_VERSION, 1);
+            fs::write(dir.path().join(MIGRATIONS_FILE_NAME), &bytes).expect("写入任意迁移日志");
+            match ensure_ready(dir.path()) {
+                Ok(()) => {}
+                Err(error) => prop_assert!(error.contains("解析迁移日志失败"), "意外错误：{error}"),
+            }
+        }
+    }
+}

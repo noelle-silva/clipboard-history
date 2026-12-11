@@ -18,12 +18,12 @@ node .dev-tools/general-verification-tools/verify-ui-light/run.mjs --skip-build
 
 | 参数 | 作用 | 缺省 |
 | --- | --- | --- |
-| `--skip-build` | backend-rs 可执行文件缺失时直接失败 | 自动运行 `pnpm run build:backend` |
+| `--skip-build` | backend-rs 可执行文件缺失时直接失败，且不触发重建 | 缺失或 `backend-rs/src`、`backend-rs/Cargo.toml` 晚于二进制时自动运行 `pnpm run build:backend` |
 | `-h` / `--help` | 显示帮助 | — |
 
 ## 验证链路
 
-1. 外层定位 `src-tauri/binaries/clipboard-history-backend-<宿主三元组>.exe`（可由 `CLIPBOARD_HISTORY_BACKEND_BIN` 覆盖），必要时构建；
+1. 外层定位 `src-tauri/binaries/clipboard-history-backend-<宿主三元组>.exe`（可由 `CLIPBOARD_HISTORY_BACKEND_BIN` 覆盖）；缺失或 `backend-rs/src`、`backend-rs/Cargo.toml` 晚于二进制时自动重新构建（`--skip-build` 仅关闭构建行为）；
 2. 通过 `eucli-inst run --manifest launch/eucli-inst.toml --var backend_bin=<路径>` 拉起隔离实例；
 3. 内层经原生 CDP 驱动本机 Chrome/Edge：
    - 页面挂载并连上真实 backend-rs，无启动失败提示、0 console error、0 uncaught pageerror；
