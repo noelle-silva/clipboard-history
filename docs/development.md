@@ -66,5 +66,5 @@ node .dev-tools/general-verification-tools/verify-desktop-silent/run.mjs
 
 `eucli-run.json` 提供对应的 `atom-*` 原子与 `verify-static` / `verify-unit` / `verify-ui-fast` / `verify-all` / `verify-fast` 薄封装，具体动作清单以该文件为准。`verify-all` 按静态检查、单元测试、轻量界面、测试数据实机与完整静默实机档的顺序串行执行，任一失败立即透传非零退出码。
 
-<!-- edm-dep: package.json @ 69c95aa15b92 -->
+<!-- edm-dep: package.json @ e4529e90af50 -->
 <!-- edm-dep: fw-app.json @ d6096cba72a1 -->
