@@ -21,15 +21,13 @@ import {
   waitForExpression,
 } from '../lib/cdp.mjs'
 import { waitForPortClosed } from '../lib/process-probe.mjs'
+import { BackendBinaryError, ensureBackendBinary } from '../lib/backend-binary.mjs'
 import {
   assertLeaseReleased,
   assertRepoRoot,
   captureGitStatus,
   findResult,
-  isFile,
   listLeases,
-  resolveHostTriple,
-  runPnpm,
   runStreaming,
   writeReport,
 } from '../lib/runtime.mjs'
@@ -39,7 +37,6 @@ const SCRIPT_DIR = path.dirname(SCRIPT_PATH)
 const DEFAULT_ROOT = path.resolve(SCRIPT_DIR, '..', '..', '..')
 const RESULT_MARKER = '[verify-ui-light] RESULT '
 const MANIFEST_PATH = 'launch/eucli-inst.toml'
-const BACKEND_EXE_BASE = 'clipboard-history-backend'
 const FOLDER_NAME = '验证收藏夹'
 const ITEM_TITLE = '验证条目'
 const ITEM_CONTENT = '剪贴板双模沙箱验证内容'
@@ -111,50 +108,16 @@ function samePath(left, right) {
   return normalize(left) === normalize(right)
 }
 
-function findBackendCandidates(root) {
-  const binariesDir = path.join(root, 'src-tauri', 'binaries')
-  if (!fs.existsSync(binariesDir)) return []
-  const suffix = process.platform === 'win32' ? '.exe' : ''
-  return fs
-    .readdirSync(binariesDir)
-    .filter((name) => name.startsWith(`${BACKEND_EXE_BASE}-`) && name.endsWith(suffix) && !name.startsWith(`${BACKEND_EXE_BASE}-.sea`))
-    .map((name) => path.join(binariesDir, name))
-    .filter(isFile)
-}
-
-async function ensureBackendBinary(root, { skipBuild }) {
-  const explicit = String(process.env.CLIPBOARD_HISTORY_BACKEND_BIN || '').trim()
-  if (explicit) {
-    const resolved = path.resolve(explicit)
-    if (!isFile(resolved)) throw new VerificationError(`CLIPBOARD_HISTORY_BACKEND_BIN 指向的文件不存在：${resolved}`)
-    return resolved
+async function ensureBackend(root, options) {
+  try {
+    return await ensureBackendBinary(root, {
+      skipBuild: options.skipBuild,
+      log: (line) => console.log(`[verify-ui-light] ${line}`),
+    })
+  } catch (error) {
+    if (error instanceof BackendBinaryError) throw new VerificationError(error.message)
+    throw error
   }
-
-  const pick = () => {
-    const tuple = resolveHostTriple()
-    if (tuple) {
-      const suffix = process.platform === 'win32' ? '.exe' : ''
-      const candidate = path.join(root, 'src-tauri', 'binaries', `${BACKEND_EXE_BASE}-${tuple}${suffix}`)
-      if (isFile(candidate)) return candidate
-    }
-    const candidates = findBackendCandidates(root)
-    if (candidates.length === 1) return candidates[0]
-    if (candidates.length > 1) {
-      throw new VerificationError(`src-tauri/binaries 存在多个 backend 候选：${candidates.join(', ')}`)
-    }
-    return null
-  }
-
-  const existing = pick()
-  if (existing) return existing
-  if (skipBuild) throw new VerificationError('backend-rs 可执行文件缺失，且已指定 --skip-build')
-
-  console.log('[verify-ui-light] backend-rs 可执行文件缺失，开始构建：pnpm run build:backend')
-  const build = await runPnpm(root, ['run', 'build:backend'])
-  if (build.code !== 0) throw new VerificationError(`pnpm run build:backend 失败（exit=${build.code}）`)
-  const built = pick()
-  if (!built) throw new VerificationError('构建完成但仍未找到 backend-rs 可执行文件')
-  return built
 }
 
 function printChecks(checks) {
@@ -476,7 +439,7 @@ async function runInner() {
 
 async function runOuter(options) {
   const root = assertRepoRoot(DEFAULT_ROOT)
-  const backendBin = await ensureBackendBinary(root, options)
+  const backendBin = await ensureBackend(root, options)
   console.log(`[verify-ui-light] backend=${backendBin}`)
   const before = captureGitStatus(root)
 
