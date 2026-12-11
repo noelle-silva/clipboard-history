@@ -10,6 +10,13 @@ const DEVTOOLS_PORT_FILE = 'DevToolsActivePort'
 const BROWSER_START_TIMEOUT_MS = 20_000
 const DEFAULT_COMMAND_TIMEOUT_MS = 20_000
 
+// 主动取消统一记为 AbortError，调用方据此与真实失败区分。
+function abortError(message) {
+  const error = new Error(message)
+  error.name = 'AbortError'
+  return error
+}
+
 function isFile(candidate) {
   try {
     return fs.statSync(candidate).isFile()
@@ -134,8 +141,6 @@ export class CdpConnection {
     if (typeof message.id === 'number') {
       const entry = this.pending.get(message.id)
       if (!entry) return
-      this.pending.delete(message.id)
-      clearTimeout(entry.timer)
       if (message.error) entry.reject(new Error(`${entry.method} 失败：${message.error.message || '未知 CDP 错误'}`))
       else entry.resolve(message.result)
       return
@@ -155,30 +160,36 @@ export class CdpConnection {
     return () => subscribers.delete(listener)
   }
 
-  send(method, params = {}, { timeoutMs = DEFAULT_COMMAND_TIMEOUT_MS } = {}) {
+  send(method, params = {}, { timeoutMs = DEFAULT_COMMAND_TIMEOUT_MS, signal = null } = {}) {
     if (this.closed) return Promise.reject(new Error('CDP 连接已关闭'))
+    if (signal?.aborted) return Promise.reject(abortError(`CDP 请求已取消：${method}`))
     const id = this.nextId++
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
+      // 无论响应、超时、取消还是发送异常，都从挂起表摘除并解绑取消监听。
+      const finish = (callback, value) => {
         this.pending.delete(id)
-        reject(new Error(`${method} 超时（${timeoutMs}ms）`))
-      }, timeoutMs)
-      this.pending.set(id, { resolve, reject, timer, method })
+        clearTimeout(timer)
+        signal?.removeEventListener('abort', onAbort)
+        callback(value)
+      }
+      const onAbort = () => finish(reject, abortError(`CDP 请求已取消：${method}`))
+      const timer = setTimeout(() => finish(reject, new Error(`${method} 超时（${timeoutMs}ms）`)), timeoutMs)
+      signal?.addEventListener('abort', onAbort, { once: true })
+      this.pending.set(id, {
+        method,
+        resolve: (value) => finish(resolve, value),
+        reject: (error) => finish(reject, error),
+      })
       try {
         this.socket.send(JSON.stringify({ id, method, params }))
       } catch (error) {
-        this.pending.delete(id)
-        clearTimeout(timer)
-        reject(error instanceof Error ? error : new Error(String(error)))
+        finish(reject, error instanceof Error ? error : new Error(String(error)))
       }
     })
   }
 
   rejectPending(error) {
-    for (const entry of this.pending.values()) {
-      clearTimeout(entry.timer)
-      entry.reject(error)
-    }
+    for (const entry of this.pending.values()) entry.reject(error)
     this.pending.clear()
   }
 
@@ -245,11 +256,14 @@ export async function enableDiagnostics(connection) {
   }
 }
 
-export async function evaluate(connection, expression, { timeoutMs = DEFAULT_COMMAND_TIMEOUT_MS } = {}) {
+export async function evaluate(connection, expression, {
+  timeoutMs = DEFAULT_COMMAND_TIMEOUT_MS,
+  signal = null,
+} = {}) {
   const response = await connection.send(
     'Runtime.evaluate',
     { expression, awaitPromise: true, returnByValue: true, userGesture: true },
-    { timeoutMs },
+    { timeoutMs, signal },
   )
   if (response.exceptionDetails) throw new Error(describeException(response.exceptionDetails))
   return response.result?.value
@@ -257,22 +271,31 @@ export async function evaluate(connection, expression, { timeoutMs = DEFAULT_COM
 
 /**
  * 轮询页面表达式直到返回真值；页面导航导致的上下文销毁会重试。
+ * 传入 AbortSignal 可随时取消：取消会中止当前在途请求与等待间隔，并以 AbortError 结束。
  */
 export async function waitForExpression(connection, expression, {
   timeoutMs = 20_000,
   intervalMs = 100,
   label = expression,
+  signal = null,
 } = {}) {
   const deadline = Date.now() + timeoutMs
   let lastError = null
   while (Date.now() < deadline) {
+    if (signal?.aborted) throw abortError(`等待已取消：${label}`)
     try {
-      const value = await evaluate(connection, expression)
+      const value = await evaluate(connection, expression, { signal })
       if (value) return value
     } catch (error) {
+      // 取消不是页面条件错误，直接向上传播，避免被吞成超时。
+      if (signal?.aborted) throw abortError(`等待已取消：${label}`)
       lastError = error
     }
-    await delay(intervalMs)
+    try {
+      await delay(intervalMs, undefined, signal ? { signal } : undefined)
+    } catch (error) {
+      throw signal?.aborted ? abortError(`等待已取消：${label}`) : error
+    }
   }
   const suffix = lastError ? `（最后错误：${lastError.message}）` : ''
   throw new Error(`等待页面条件超时：${label}${suffix}`)
@@ -293,22 +316,35 @@ function navigationReadyExpression(url) {
  */
 export async function navigate(connection, url, { timeoutMs = 60_000 } = {}) {
   const readyExpression = navigationReadyExpression(url)
+
+  // load 事件监听必须先于 Page.navigate 注册，避免极快加载错过事件。
+  let unsubscribeLoad = null
   const loaded = new Promise((resolve) => {
-    const unsubscribe = connection.on('Page.loadEventFired', () => {
-      unsubscribe()
+    unsubscribeLoad = connection.on('Page.loadEventFired', () => {
+      unsubscribeLoad?.()
+      unsubscribeLoad = null
       resolve()
     })
   })
-  const ready = waitForExpression(connection, readyExpression, { timeoutMs, label: `页面就绪：${url}` })
-  await connection.send('Page.navigate', { url }, { timeoutMs })
 
+  // 就绪轮询在导航发出后启动，竞速结束立即取消，避免 load 先到时残留无主轮询循环。
+  const readyAbort = new AbortController()
   let timer = null
-  const timeout = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`页面加载超时：${url}`)), timeoutMs)
-  })
   try {
+    await connection.send('Page.navigate', { url }, { timeoutMs })
+    const ready = waitForExpression(connection, readyExpression, {
+      timeoutMs,
+      label: `页面就绪：${url}`,
+      signal: readyAbort.signal,
+    })
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`页面加载超时：${url}`)), timeoutMs)
+    })
     await Promise.race([loaded, ready, timeout])
   } finally {
+    // 导航失败或竞速提前结束时解除监听并中止轮询，确保不留下后台任务。
+    unsubscribeLoad?.()
+    readyAbort.abort()
     clearTimeout(timer)
   }
   // 加载事件可能来自过渡页面；最终以目标文档提交且加载完成作为成功条件。

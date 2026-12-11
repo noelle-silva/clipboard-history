@@ -61,6 +61,20 @@ export default defineConfig({
     // 端口取自启动配置（launch/launch.local.json 的 devServerPort），缺省 1433。
     port: devServerPort(),
     strictPort: true,
+    watch: {
+      // 排除 Rust 构建产物与发版目录，避免 chokidar 扫描上万文件拖慢依赖预打包与首屏加载。
+      ignored: [
+        '**/src-tauri/**',
+        '**/backend-rs/**',
+        '**/dist/**',
+        '**/dist-app/**',
+        '**/.tmp/**',
+      ],
+    },
+  },
+  // 仅从根 index.html 扫描依赖入口，避免默认全仓 glob 把构建产物目录卷入依赖扫描。
+  optimizeDeps: {
+    entries: ['index.html'],
   },
   // 隔离沙箱可把 Vite 依赖预构建缓存改道到租约临时目录，避免写进源码树。
   cacheDir: process.env[VITE_CACHE_DIR_ENV] || 'node_modules/.vite',
