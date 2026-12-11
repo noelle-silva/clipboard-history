@@ -2,6 +2,7 @@ use crate::clipboard::{
     read_image_clipboard, read_text_clipboard, write_image_clipboard_from_data_url,
     write_text_clipboard,
 };
+use crate::clipboard_guard::ClipboardPollSnapshot;
 use crate::domain::*;
 use crate::file_clipboard::{
     classify_files_clipboard, history_item_from_files, read_files_clipboard, write_files_clipboard,
@@ -214,23 +215,29 @@ impl ClipboardHistoryService {
         if !self.settings.auto_monitor {
             return;
         }
+        let Some(snapshot) = ClipboardPollSnapshot::begin() else {
+            return;
+        };
 
         let file_paths = read_files_clipboard()
             .ok()
             .flatten()
             .map(|files| files.paths);
-        self.poll_text_clipboard_once();
+        self.poll_text_clipboard_once(snapshot);
         let file_classification = file_paths.as_deref().and_then(classify_files_clipboard);
-        if self.poll_image_clipboard_once(file_classification.as_ref()) {
+        if self.poll_image_clipboard_once(file_classification.as_ref(), snapshot) {
             return;
         }
-        self.poll_files_clipboard_once(file_classification);
+        self.poll_files_clipboard_once(file_classification, snapshot);
     }
 
-    fn poll_text_clipboard_once(&mut self) {
+    fn poll_text_clipboard_once(&mut self, snapshot: ClipboardPollSnapshot) {
         let Ok(text) = read_text_clipboard() else {
             return;
         };
+        if !snapshot.is_commit_allowed() {
+            return;
+        }
         if text.trim().is_empty() {
             self.monitor_latest_text.clear();
             return;
@@ -252,6 +259,7 @@ impl ClipboardHistoryService {
     fn poll_image_clipboard_once(
         &mut self,
         file_classification: Option<&ClipboardFilesClassification>,
+        snapshot: ClipboardPollSnapshot,
     ) -> bool {
         let asset = if let Some(ClipboardFilesClassification::SingleImage(image_path)) =
             file_classification
@@ -262,6 +270,9 @@ impl ClipboardHistoryService {
             let Ok(encoded) = normalize_image_bytes_to_png(&bytes) else {
                 return true;
             };
+            if !snapshot.is_commit_allowed() {
+                return true;
+            }
             let Ok(asset) = write_managed_png_image(
                 &self.output_root,
                 &encoded.png,
@@ -280,6 +291,9 @@ impl ClipboardHistoryService {
             let Ok(Some(image)) = read_image_clipboard() else {
                 return false;
             };
+            if !snapshot.is_commit_allowed() {
+                return true;
+            }
             let Ok(asset) =
                 write_managed_png_image(&self.output_root, &image.png, image.width, image.height)
             else {
@@ -287,6 +301,9 @@ impl ClipboardHistoryService {
             };
             asset
         };
+        if !snapshot.is_commit_allowed() {
+            return true;
+        }
         if asset.reference == self.current_image {
             return true;
         }
@@ -304,10 +321,14 @@ impl ClipboardHistoryService {
     fn poll_files_clipboard_once(
         &mut self,
         file_classification: Option<ClipboardFilesClassification>,
+        snapshot: ClipboardPollSnapshot,
     ) {
         let Some(ClipboardFilesClassification::Files(item)) = file_classification else {
             return;
         };
+        if !snapshot.is_commit_allowed() {
+            return;
+        }
         let _ = self.handle_monitor_change(item);
     }
 
