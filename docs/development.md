@@ -26,6 +26,10 @@ pnpm run test:property       # 仅运行 TS fast-check 属性测试
 pnpm run lint                # 统一静态检查（tsc + eslint + 双 Rust crate clippy）
 node .dev-tools/general-verification-tools/verify-secret-scan/run.mjs       # 静态密钥扫描
 node .dev-tools/general-verification-tools/verify-static-lint/run.mjs --rust-test  # 双 Rust crate 单测与 proptest
+
+# 测试数据：生成器能力清单与单元测试
+node .dev-tools/eucli-testdata/cli.mjs list
+node --test ".dev-tools/eucli-testdata/tests/**/*.test.mjs" ".dev-tools/general-verification-tools/verify-testdata/**/*.test.mjs"
 ```
 
 属性测试默认固定种子，失败可精确复现；需要深度探索时通过环境变量切换：
@@ -46,8 +50,12 @@ node .dev-tools/general-verification-tools/verify-ui-light/run.mjs
 node .dev-tools/general-verification-tools/verify-ui-property/run.mjs
 node .dev-tools/general-verification-tools/verify-ui-property/run.mjs --seed 42 --steps 80
 
+# 测试数据端到端：生成器自检 + 租约装载 showcase + 故障样本负向核验
+node .dev-tools/general-verification-tools/verify-testdata/run.mjs
+
 # 完整静默实机档：隔离桌面副本，CDP 验证 WebView2、侧车、数据落点与无可见窗口
-node .dev-tools/general-verification-tools/verify-desktop-silent/run.mjs --build-if-missing
+# 未显式指定 --app-dir 时自动选择不陈旧于源码的最新装配包，缺失或陈旧时自动构建 dev 包
+node .dev-tools/general-verification-tools/verify-desktop-silent/run.mjs
 ```
 
 `verify-ui-light` 与 `verify-ui-property` 在 backend-rs 源码晚于已编译 sidecar 时会自动重建，避免沿用过旧二进制；`--skip-build` 可显式关闭该行为。
@@ -56,7 +64,7 @@ node .dev-tools/general-verification-tools/verify-desktop-silent/run.mjs --build
 
 验证原子的职责、参数与产物落点见 [.dev-tools/general-verification-tools/README.md](../.dev-tools/general-verification-tools/README.md)。
 
-`eucli-run.json` 提供对应的 `atom-*` 原子与 `verify-static` / `verify-unit` / `verify-ui-fast` / `verify-fast` 薄封装，具体动作清单以该文件为准。
+`eucli-run.json` 提供对应的 `atom-*` 原子与 `verify-static` / `verify-unit` / `verify-ui-fast` / `verify-all` / `verify-fast` 薄封装，具体动作清单以该文件为准。`verify-all` 按静态检查、单元测试、轻量界面、测试数据实机与完整静默实机档的顺序串行执行，任一失败立即透传非零退出码。
 
 <!-- edm-dep: package.json @ 69c95aa15b92 -->
 <!-- edm-dep: fw-app.json @ d6096cba72a1 -->

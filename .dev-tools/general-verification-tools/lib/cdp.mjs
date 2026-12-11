@@ -2,8 +2,9 @@
 // 纯 Node ESM，零第三方依赖（使用 Node 全局 WebSocket 与 fetch）。
 import fs from 'node:fs'
 import path from 'node:path'
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
+import { terminateProcessTree } from './process-probe.mjs'
 
 const DEVTOOLS_PORT_FILE = 'DevToolsActivePort'
 const BROWSER_START_TIMEOUT_MS = 20_000
@@ -77,23 +78,6 @@ async function waitForDevToolsPort(userDataDir, child, stderrTail) {
     await delay(80)
   }
   throw new Error(`浏览器在 ${BROWSER_START_TIMEOUT_MS}ms 内未暴露 CDP 端口`)
-}
-
-function terminateProcessTree(pid) {
-  if (!pid) return
-  if (process.platform === 'win32') {
-    spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
-    return
-  }
-  try {
-    process.kill(-pid, 'SIGTERM')
-  } catch {
-    try {
-      process.kill(pid, 'SIGTERM')
-    } catch {
-      // 进程已退出。
-    }
-  }
 }
 
 async function removeDirWithRetry(dir, attempts = 6) {
@@ -294,20 +278,41 @@ export async function waitForExpression(connection, expression, {
   throw new Error(`等待页面条件超时：${label}${suffix}`)
 }
 
+function navigationReadyExpression(url) {
+  const parsed = new URL(url)
+  return `(() => location.origin === ${JSON.stringify(parsed.origin)}
+    && location.pathname === ${JSON.stringify(parsed.pathname)}
+    && location.search === ${JSON.stringify(parsed.search)}
+    && document.readyState === 'complete')()`
+}
+
+/**
+ * 导航并等待目标文档就绪。
+ * 同时兼顾 Page.loadEventFired 与 document.readyState 轮询：
+ * 极快加载可能错过事件，Vite 首次预构建重加载也可能让单一时序判断误超时。
+ */
 export async function navigate(connection, url, { timeoutMs = 60_000 } = {}) {
+  const readyExpression = navigationReadyExpression(url)
   const loaded = new Promise((resolve) => {
     const unsubscribe = connection.on('Page.loadEventFired', () => {
       unsubscribe()
       resolve()
     })
   })
+  const ready = waitForExpression(connection, readyExpression, { timeoutMs, label: `页面就绪：${url}` })
   await connection.send('Page.navigate', { url }, { timeoutMs })
-  await Promise.race([
-    loaded,
-    delay(timeoutMs).then(() => {
-      throw new Error(`页面加载超时：${url}`)
-    }),
-  ])
+
+  let timer = null
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`页面加载超时：${url}`)), timeoutMs)
+  })
+  try {
+    await Promise.race([loaded, ready, timeout])
+  } finally {
+    clearTimeout(timer)
+  }
+  // 加载事件可能来自过渡页面；最终以目标文档提交且加载完成作为成功条件。
+  await waitForExpression(connection, readyExpression, { timeoutMs, label: `页面加载完成：${url}` })
 }
 
 /**
@@ -363,6 +368,7 @@ export async function launchBrowser({ explicitBin = null, userDataDir, headless 
   const args = [
     '--remote-debugging-port=0',
     `--user-data-dir=${userDataDir}`,
+    '--no-proxy-server',
     '--no-first-run',
     '--no-default-browser-check',
     '--disable-extensions',

@@ -43,11 +43,13 @@ function actionCommand(actions, name) {
   return command
 }
 
-function shellSpec(command) {
-  if (process.platform === 'win32') {
-    return { command: process.env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', command] }
-  }
-  return { command: '/bin/sh', args: ['-c', command] }
+// 交给 Node 的 shell 选项统一处理跨平台命令解析：
+// 手工拼接 cmd.exe /s /c 会让引号原样传给子进程，导致 `node --test "glob"` 静默匹配 0 个测试。
+function runShellCommand(command, options) {
+  return spawnSync(command, {
+    ...options,
+    shell: true,
+  })
 }
 
 function main() {
@@ -91,8 +93,7 @@ function main() {
     }
 
     console.log(`[run-eucli-actions] 开始：${name} | ${command}`)
-    const spec = shellSpec(command)
-    const child = spawnSync(spec.command, spec.args, {
+    const child = runShellCommand(command, {
       cwd: ROOT,
       stdio: 'inherit',
       windowsHide: true,

@@ -51,16 +51,24 @@ const STAGE_CANDIDATES = [
   path.join('dist-app', 'v5-windows', 'package'),
   path.join('dist-app', 'v5-windows-dev', 'package'),
 ]
+const SOURCE_WATCH_PATHS = [
+  'src',
+  path.join('src-tauri', 'src'),
+  path.join('backend-rs', 'src'),
+  path.join('backend-rs', 'Cargo.toml'),
+  path.join('src-tauri', 'Cargo.toml'),
+]
 
 const USAGE = `用法：node run.mjs [选项]
 
 选项：
   --app-dir <dir>     指定装配包目录（package 本体或其上一级 stage 目录）
-  --build-if-missing  候选装配包缺失时自动运行 pnpm run build:app:dev
+  --build-if-missing  兼容选项：未显式指定 --app-dir 时，缺失或陈旧都会自动构建
   -h, --help          显示本帮助
 
 流程：
-  1. 定位 release（dist-app/v5-windows）或 dev（dist-app/v5-windows-dev）装配包；
+  1. 未显式指定 --app-dir 时，比较 release/dev 候选装配包关键二进制的修改时间：
+     优先选用不陈旧于源码的最新一份；全部缺失或均已陈旧时自动构建开发态装配包；
   2. 通过 eucli-inst run 托管 launch/eucli-inst-desktop.toml 并执行内层 CDP 验证；
   3. 硬核验进程树退出、CDP 端口关闭、租约释放与 Git 工作区前后一致。
 
@@ -133,17 +141,72 @@ export function normalizeAppDir(root, candidate) {
   return null
 }
 
-function resolveAppDir(root, explicit = '') {
-  if (explicit) {
-    const appDir = normalizeAppDir(root, explicit)
-    if (!appDir) throw new VerificationError(`--app-dir 未找到 ${APP_EXE}：${explicit}`)
-    return appDir
+/**
+ * 源码侧最新修改时间：界面源码、Tauri 壳、backend-rs 源码与两个 Cargo 清单。
+ * 装配包关键二进制的修改时间必须不早于该时间，才视为可用且未陈旧。
+ */
+function latestSourceMtimeMs(root) {
+  let latest = 0
+  const stack = SOURCE_WATCH_PATHS.map((relative) => path.join(root, relative))
+  while (stack.length) {
+    const current = stack.pop()
+    let stat
+    try {
+      stat = fs.statSync(current)
+    } catch {
+      continue
+    }
+    if (stat.isDirectory()) {
+      for (const entry of fs.readdirSync(current)) stack.push(path.join(current, entry))
+      continue
+    }
+    if (stat.isFile()) latest = Math.max(latest, stat.mtimeMs)
   }
-  for (const relative of STAGE_CANDIDATES) {
-    const appDir = normalizeAppDir(root, relative)
-    if (appDir) return appDir
+  return latest
+}
+
+/** 读取装配包关键二进制（应用本体与侧车）的最旧修改时间。 */
+function appDirBuildInfo(appDir) {
+  let oldest = Number.POSITIVE_INFINITY
+  for (const name of [APP_EXE, BACKEND_EXE]) {
+    let stat
+    try {
+      stat = fs.statSync(path.join(appDir, name))
+    } catch {
+      return null
+    }
+    if (!stat.isFile()) return null
+    oldest = Math.min(oldest, stat.mtimeMs)
   }
-  return null
+  return Number.isFinite(oldest) ? { builtAt: oldest } : null
+}
+
+function collectCandidates(root) {
+  return STAGE_CANDIDATES
+    .map((relative) => normalizeAppDir(root, relative))
+    .filter(Boolean)
+    .map((appDir) => ({ appDir, info: appDirBuildInfo(appDir) }))
+    .filter((candidate) => candidate.info !== null)
+}
+
+/** 在候选装配包中挑选不陈旧于源码且关键二进制最新的一份。 */
+function resolveFreshAppDir(root) {
+  const sourceMtime = latestSourceMtimeMs(root)
+  const fresh = collectCandidates(root).filter((candidate) => candidate.info.builtAt >= sourceMtime)
+  fresh.sort((left, right) => right.info.builtAt - left.info.builtAt)
+  return fresh.length > 0 ? fresh[0].appDir : null
+}
+
+function newestValidAppDir(root) {
+  const candidates = collectCandidates(root)
+  candidates.sort((left, right) => right.info.builtAt - left.info.builtAt)
+  return candidates.length > 0 ? candidates[0].appDir : null
+}
+
+function resolveExplicitAppDir(root, explicit) {
+  const appDir = normalizeAppDir(root, explicit)
+  if (!appDir) throw new VerificationError(`--app-dir 未找到 ${APP_EXE}：${explicit}`)
+  return appDir
 }
 
 function detectChannel(appDir) {
@@ -417,22 +480,29 @@ async function runInner() {
 
 async function runOuter(options) {
   const root = assertRepoRoot(DEFAULT_ROOT)
-  let appDir = resolveAppDir(root, options.appDir)
-  if (!appDir && options.buildIfMissing) {
-    console.log('[verify-desktop-silent] 未找到装配包，开始构建：pnpm run build:app:dev')
-    const build = await runPnpm(root, ['run', 'build:app:dev'])
-    if (build.code !== 0) throw new VerificationError(`pnpm run build:app:dev 失败（exit=${build.code}）`)
-    appDir = resolveAppDir(root, '')
+  let appDir = null
+  let autoBuilt = false
+  if (options.appDir) {
+    appDir = resolveExplicitAppDir(root, options.appDir)
+  } else {
+    appDir = resolveFreshAppDir(root)
+    if (!appDir) {
+      console.log('[verify-desktop-silent] 候选装配包缺失或已陈旧于源码，开始构建：pnpm run build:app:dev')
+      const build = await runPnpm(root, ['run', 'build:app:dev'])
+      if (build.code !== 0) throw new VerificationError(`pnpm run build:app:dev 失败（exit=${build.code}）`)
+      autoBuilt = true
+      appDir = resolveFreshAppDir(root) || newestValidAppDir(root)
+    }
   }
   if (!appDir) {
-    throw new VerificationError(`未找到装配包，请先运行 pnpm run build:app:dev 或传入 --build-if-missing（候选：${STAGE_CANDIDATES.join(' | ')}）`)
+    throw new VerificationError(`未找到可用装配包，且自动构建后仍未产出（候选：${STAGE_CANDIDATES.join(' | ')}）`)
   }
   if (!isFile(path.join(appDir, BACKEND_EXE))) {
     throw new VerificationError(`装配包缺少 backend sidecar：${path.join(appDir, BACKEND_EXE)}`)
   }
 
   const channel = detectChannel(appDir)
-  console.log(`[verify-desktop-silent] channel=${channel} app=${appDir}`)
+  console.log(`[verify-desktop-silent] channel=${channel} app=${appDir}${autoBuilt ? ' (auto-built)' : ''}`)
   const before = captureGitStatus(root)
 
   const eucliInst = process.platform === 'win32' ? 'eucli-inst.exe' : 'eucli-inst'
