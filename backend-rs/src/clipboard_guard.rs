@@ -88,7 +88,7 @@ mod imp {
         }
         let history_format = can_include_in_history_format();
         if is_format_available(history_format)
-            && read_clipboard_dword(history_format).map_or(true, |value| value == 0)
+            && read_clipboard_dword(history_format).is_none_or(|value| value == 0)
         {
             return Some(ClipboardSkipReason::ExcludedFromHistory);
         }
